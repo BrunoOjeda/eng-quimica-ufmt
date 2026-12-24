@@ -225,7 +225,7 @@ function montarLinhas(segs, calha){
 }
 
 /* ---------- índice automático do livro ---------- */
-const VERSAO_INDICE = 4;
+const VERSAO_INDICE = 5;
 const RE_EX = /^(problemas?[\s\-–]*exemplo|exemplo(?:\s+(?:resolvido|trabalhado|ilustrativo|pr[áa]tico))?|exerc[íi]cio\s+resolvido|problema\s+resolvido|worked\s+example|(?:sample|solved)\s+(?:problem|exercise)|example|ilustra[çc][ãa]o)(?![a-zà-ú])\s*(?:n[.ºo°]*\s*)?((?:\d{1,3}|[A-Z](?=\s?[.\-–—]\s?\d))(?:\s?[.\-–—]\s?\d{1,3}){0,2}[A-Za-z]?(?![A-Za-zà-ú]))?\s*[.:\-–—)|]*\s*(.*)$/i;
 const RE_SOL = /^(solu[çc][ãa]o|resolu[çc][ãa]o|solution|resposta|id[ée]ias?[\s-]*chaves?|key ideas?)(?![a-zà-ú])/i;
 const RE_FIM = /^(problemas? pr[áa]ticos?|practice (problem|exercise)|exerc[íi]cios? (propostos?|de fixa[çc][ãa]o|de aprendizagem|pr[áa]ticos?|de acompanhamento)|para praticar|pratique|teste (seu|sua|r[áa]pido|a sua)|autoteste|self[- ]?test|check your|verifique (seu|sua)|quick check|agora tente|agora [ée] sua vez|skill assessment|exerc[íi]cio de avalia[çc][ãa]o)(?![a-zà-ú])/i;
@@ -402,7 +402,7 @@ async function fazerIndice(id, st){
   const doc = await abrirLivro(id), total = st.total = doc.numPages;
   const sum = await lerSumario(doc).catch(() => []);
   const textos = new Array(total + 1).fill(''), maior = {}, tamanhos = new Map();
-  const cEx = [], cSol = [], cSec = [], cCap = [], cRev = [], cFim = [], cTit = [], toc = [];
+  const cEx = [], cSol = [], cSec = [], cCap = [], cRev = [], cFim = [], cTit = [], toc = [], todasFontes = new Set();
   let comTexto = 0, duas = 0;
   const limToc = Math.min(45, Math.round(total * 0.1) + 8), LOTE = 6;
   const vistas = [];
@@ -422,7 +422,7 @@ async function fazerIndice(id, st){
     textos[p] = linhas.map(l => l.s).join('\n');
     const fontes = new Map(); let gd = null;
     for (const l of linhas){
-      fontes.set(l.f, (fontes.get(l.f) || 0) + l.s.length);
+      fontes.set(l.f, (fontes.get(l.f) || 0) + l.s.length); todasFontes.add(l.f);
       const t = Math.round(l.h * 2) / 2; tamanhos.set(t, (tamanhos.get(t) || 0) + l.s.length);
       if ((!gd || l.h > gd.h) && l.s.length > 3 && !/^\d+$/.test(l.s)) gd = l;
     }
@@ -479,7 +479,10 @@ async function fazerIndice(id, st){
     if (!x.n && !maiuscula(x.rot)) n -= 2;
     return n;
   };
-  let exs = cEx.filter(x => x.p >= inicio && (x.nota = nota(x)) >= 3).sort(depois);
+  // livro digitalizado com texto reconhecido: uma fonte só, sem negrito nem tamanho para marcar o título do exemplo;
+  // vale o rótulo numerado no começo da linha, seguido de frase com maiúscula
+  const ocr = todasFontes.size <= 2;
+  let exs = cEx.filter(x => x.p >= inicio && ((x.nota = nota(x)) >= 3 || (ocr && x.n && x.nota >= -1))).sort(depois);
   // numeração dominante no livro: 3.1, só o número, ou nenhum
   const forma = x => !x.n ? 'nada' : /^[A-Z\d]+[.\-]\d/i.test(x.n) ? 'composto' : 'simples', formas = {nada: 0, composto: 0, simples: 0};
   exs.forEach(x => formas[forma(x)]++);
