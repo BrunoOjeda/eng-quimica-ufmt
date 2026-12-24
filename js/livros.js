@@ -225,7 +225,7 @@ function montarLinhas(segs, calha){
 }
 
 /* ---------- índice automático do livro ---------- */
-const VERSAO_INDICE = 5;
+const VERSAO_INDICE = 6;
 const RE_EX = /^(problemas?[\s\-–]*exemplo|exemplo(?:\s+(?:resolvido|trabalhado|ilustrativo|pr[áa]tico))?|exerc[íi]cio\s+resolvido|problema\s+resolvido|worked\s+example|(?:sample|solved)\s+(?:problem|exercise)|example|ilustra[çc][ãa]o)(?![a-zà-ú])\s*(?:n[.ºo°]*\s*)?((?:\d{1,3}|[A-Z](?=\s?[.\-–—]\s?\d))(?:\s?[.\-–—]\s?\d{1,3}){0,2}[A-Za-z]?(?![A-Za-zà-ú]))?\s*[.:\-–—)|]*\s*(.*)$/i;
 const RE_SOL = /^(solu[çc][ãa]o|resolu[çc][ãa]o|solution|resposta|id[ée]ias?[\s-]*chaves?|key ideas?)(?![a-zà-ú])/i;
 const RE_FIM = /^(problemas? pr[áa]ticos?|practice (problem|exercise)|exerc[íi]cios? (propostos?|de fixa[çc][ãa]o|de aprendizagem|pr[áa]ticos?|de acompanhamento)|para praticar|pratique|teste (seu|sua|r[áa]pido|a sua)|autoteste|self[- ]?test|check your|verifique (seu|sua)|quick check|agora tente|agora [ée] sua vez|skill assessment|exerc[íi]cio de avalia[çc][ãa]o)(?![a-zà-ú])/i;
@@ -368,6 +368,22 @@ function capitulosDoTexto(cabCap, exs, paginas){
   }
   return caps.length >= 2 ? caps : [];
 }
+/* O sumário impresso costuma sair incompleto (duas colunas, linhas quebradas): os títulos achados no texto corrigem páginas e completam o que falta. */
+function completarImpresso(caps, doTexto, cabCap){
+  const porCap = new Map();
+  for (const h of doTexto){ const n = h.n.split('.')[0]; if (/^\d/.test(n)) (porCap.get(n) || porCap.set(n, []).get(n)).push(h); }
+  for (const [n, l] of porCap){
+    let c = caps.find(x => x.n === n);
+    if (!c){ if (l.length < 2) continue; caps.push(c = {n, t: 'Capítulo ' + n, p: l[0].p, secs: [], revs: []}); }
+    for (const h of l){
+      const s = c.secs.find(x => x.n === h.n);
+      if (!s) c.secs.push({n: h.n, t: h.t, p: h.p, c: h.c, y: h.y}); else if (Math.abs(s.p - h.p) <= 3) s.p = h.p;
+    }
+    c.p = Math.min(...c.secs.map(s => s.p));
+    const cab = cabCap.filter(x => String(x.n) === n && x.p <= c.p && x.p > c.p - 6).pop();
+    if (cab){ c.p = cab.p; if (/^Capítulo \d+$/.test(c.t)) c.t = cab.t || (cab.prox && cab.prox.h > 14 ? cab.prox.s : c.t); }
+  }
+}
 function fecharCapitulos(caps, total){
   caps.sort((a, b) => a.p - b.p);
   caps.forEach((c, i) => { const lim = caps[i + 1] ? Math.max(c.p, caps[i + 1].p - 1) : total; c.fim = c.fim && c.fim <= lim ? c.fim : lim; });
@@ -447,7 +463,7 @@ async function fazerIndice(id, st){
         const ms = so && /[A-Za-zÀ-ú]{3}/.test(so[3]) ? so : RE_SEC.exec(semSimbolo(l.segs.slice(0, 2).map(z => z.s.trim()).join(' ')));
         if (ms && /[A-Za-zÀ-ú]{3}/.test(ms[3])) cSec.push(Object.assign({n: ms[1] + '.' + ms[2], t: tituloLimpo(ms[3])}, base));
         const mc = /^(cap[íi]tulo|chapter)\s+(\d{1,2}|[ivxl]{1,6})\b[\s.:\-–—|]*(.*)$/i.exec(colarLetras(s));
-        if (mc) cCap.push(Object.assign({n: numCap(mc[2]), t: mc[3].replace(/\s+\d{1,4}$/, '')}, base));
+        if (mc) cCap.push(Object.assign({n: numCap(mc[2]), t: mc[3].replace(/\s+\d{1,4}$/, ''), prox: linhas[i + 1] ? {s: linhas[i + 1].s, h: linhas[i + 1].h} : null}, base));
         const tipo = tipoRevisao(l.s);
         if (tipo) cRev.push(Object.assign({tipo, s: l.s}, base));
         const w = l.segs[0].s.trim();
@@ -489,13 +505,15 @@ async function fazerIndice(id, st){
   for (const k of ['composto', 'simples']) if (formas[k] >= exs.length * 0.6) exs = exs.filter(x => forma(x) === k);
 
   if (!caps.length){ caps = capitulosDoTexto(cCap.filter(x => x.y < 0.5 || titulo(x) >= 2), exs, maior); origem = caps.length ? 'texto' : 'nenhum'; }
-  fecharCapitulos(caps, total);
-  const capDe = p => { for (let i = caps.length - 1; i >= 0; i--) if (p >= caps[i].p) return p <= caps[i].fim ? i : -1; return -1; };
-
-  // seções: posição na página e as que o sumário não traz; cabeçalho corrido (repetido no alto das páginas) não conta
+  // seções no texto: cabeçalho corrido (repetido no alto das páginas) não conta
   const noAlto = {};
   for (const x of cSec) if (x.y < 0.075) (noAlto[x.n] = noAlto[x.n] || new Set()).add(x.p);
   const cabSec = cSec.filter(x => (x.y >= 0.075 || noAlto[x.n].size < 2) && !tipoRevisao(x.t)), doTexto = secoesDoTexto(cabSec.filter(x => titulo(x) >= 1));
+  if (origem === 'impresso') completarImpresso(caps, doTexto, cCap.filter(x => x.h > corpo * 1.5));
+  fecharCapitulos(caps, total);
+  const capDe = p => { for (let i = caps.length - 1; i >= 0; i--) if (p >= caps[i].p) return p <= caps[i].fim ? i : -1; return -1; };
+
+  // posição na página de cada seção e as que o sumário não traz
   for (const [i, c] of caps.entries()){
     for (const s of c.secs) if (s.n){ const h = cabSec.filter(x => x.n === s.n && x.p === s.p && (x.y >= 0.075 || titulo(x) >= 2)).sort((a, b) => b.h - a.h)[0]; if (h){ s.c = h.c; s.y = h.y; } }
     if (!c.secs.length && c.n) for (const h of doTexto) if (h.n.split('.')[0] === c.n && capDe(h.p) === i && !c.secs.some(x => x.n === h.n)) c.secs.push({n: h.n, t: h.t, p: h.p, c: h.c, y: h.y});
