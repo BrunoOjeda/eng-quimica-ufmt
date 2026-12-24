@@ -308,6 +308,8 @@ function capitulosDoSumario(sum, total){
     if (caps.length >= 3) break;
     caps = [];
   }
+  // trecho de livro com um ou dois capítulos numerados, cada um com seções numeradas embaixo
+  if (!caps.length && niveis[1] && sum.some(x => x.nivel > 1 && RE_SEC.test(x.t))) caps = niveis[1].map(c => ({n: String(c.n), t: c.t || c.x.t, p: c.x.p, nivel: 1}));
   if (!caps.length) for (const nv of [1, 2]){  // capítulos sem número
     const l = sum.filter(x => x.nivel === nv && !FORA_DO_MIOLO.test(x.t));
     if (l.length >= 4 && l.length <= 60 && (l[l.length - 1].p - l[0].p) / l.length >= 5){ caps = l.map(x => ({n: '', t: x.t, p: x.p, nivel: nv})); break; }
