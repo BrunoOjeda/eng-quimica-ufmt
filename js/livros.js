@@ -406,6 +406,99 @@ function secoesDoTexto(cand){
   return melhor;
 }
 
+/* Livros da bibliografia que circulam sem marcadores. Linhas "título|página do PDF"; "-" no início marca seção.
+   Só vale para o arquivo com o mesmo número de páginas. */
+const MAPAS = {
+  shreve: {total: 119, m: `1. Processamento químico|14
+-Operações unitárias e conversões químicas|14
+-Fontes de informação|17
+2. Processamento químico e o trabalho do engenheiro químico|19
+-Dados químicos fundamentais: rendimento e conversão|20
+-Processos contínuos e descontínuos|21
+-Fluxogramas|21
+-Seleção do processo químico, projeto e operação|22
+-Controle e instrumentação dos processos químicos|23
+-Economia dos processos químicos|24
+-Avaliação do mercado|27
+-Localização da fábrica|29
+-Segurança: riscos de incêndio ou de materiais tóxicos|29
+-Construção da fábrica|30
+-Pesquisa e desenvolvimento|30
+-Patentes|31
+-Sistemas químicos|32
+3. Tratamento de água e proteção do ambiente|35
+-Reutilização|36
+-Métodos de tratamento de água|36
+-Desmineralização|40
+-Processos de precipitação|40
+-Dessalinização|45
+-Proteção do ambiente|46
+-Tratamento de águas industriais e de esgotos|48
+-Poluição atmosférica|51
+4. Energia, combustíveis, condicionamento do ar e refrigeração|55
+-Projeção das demandas de energia|56
+-Combustíveis fósseis|57
+-Geração de vapor|62
+-Outras fontes possíveis de energia|66
+-Condicionamento do ar|69
+-Refrigeração|70
+5. Produtos carboquímicos|72
+-Destilação destrutiva do carvão mineral|72
+-Coqueificação do carvão|75
+-Destilação do alcatrão do carvão|80
+-Do carvão às substâncias carboquímicas|83
+6. Gases combustíveis|86
+-Gás natural|87
+-Gás de coqueria|90
+-Gás de água|91
+-Gás de gerador|92
+-Gases liquefeitos de petróleo|94
+-Gás natural sintético|94
+7. Gases industriais|97
+-Dióxido de carbono|98
+-Hidrogênio|101
+-Gás de síntese|107
+-Purificação do hidrogênio|107
+-Oxigênio e nitrogênio|109
+-Gases raros e hélio|113
+-Acetileno|116
+-Dióxido de enxofre|118
+-Monóxido de carbono|119`},
+  perlingeiro: {total: 32, m: `1. Introdução geral|6
+-1.4 Inteligência artificial|7
+-1.5 Sistematização do projeto de processos|7
+2. Introdução à análise de processos|10
+-2.1 Objetivo e procedimento geral|10
+-2.3 Etapas executivas: dimensionamento e simulação|11
+-2.4 Um programa computacional para a análise de processos|12
+3. Estratégias de cálculo|13
+-3.4 Dimensionamento e simulação de processos|14
+4. Avaliação econômica preliminar|16
+-4.1 Introdução|16
+-4.2 Estimativas econômicas|17
+5. Otimização paramétrica|19
+-5.1 Conceito de otimização|19
+-5.4 Problemas e métodos de otimização|20
+-5.5 Método analítico|20
+-5.6 Métodos numéricos|21
+6. Introdução à síntese de processos|22
+-6.1 Natureza combinatória do problema de síntese|22
+-6.2 Inteligência artificial na síntese de processos|23
+-6.3 Decomposição de problemas|23
+-6.6 O fluxograma embrião|24
+7. Síntese de sistemas de separação|25
+-7.4 Resolução pelo método heurístico|26
+-7.6 Resolução por método de busca orientada por árvore de estados|27
+8. Síntese de sistemas de integração energética|28
+-8.5 Resolução pelo método evolutivo|29
+-8.7 Resolução pelo método da superestrutura|30`}
+};
+function mapaDoLivro(id, total){
+  const b = Bib.get(id), k = b && (b.livros || []).find(l => MAPAS[l] && MAPAS[l].total === total);
+  return k ? MAPAS[k].m.split('\n').map(l => { const i = l.lastIndexOf('|'), s = l[0] === '-'; return {nivel: s ? 2 : 1, t: l.slice(s ? 1 : 0, i), p: +l.slice(i + 1)}; }) : [];
+}
+const indiceVelho = id => { const a = Indices.get(id); return !a || a.v !== VERSAO_INDICE || (!['sumario', 'mapa'].includes(a.origem) && mapaDoLivro(id, a.total).length > 0); };
+
 const indexando = new Map();  // arquivo -> {p, total, ctl}
 async function indexarLivro(id){
   if (indexando.has(id)) return indexando.get(id).fim;
@@ -416,7 +509,9 @@ async function indexarLivro(id){
 }
 async function fazerIndice(id, st){
   const doc = await abrirLivro(id), total = st.total = doc.numPages;
-  const sum = await lerSumario(doc).catch(() => []);
+  let sum = await lerSumario(doc).catch(() => []);
+  const mapa = sum.length < 3 ? mapaDoLivro(id, total) : [];
+  if (mapa.length) sum = mapa;
   const textos = new Array(total + 1).fill(''), maior = {}, tamanhos = new Map();
   const cEx = [], cSol = [], cSec = [], cCap = [], cRev = [], cFim = [], cTit = [], toc = [], todasFontes = new Set();
   let comTexto = 0, duas = 0;
@@ -478,7 +573,7 @@ async function fazerIndice(id, st){
   for (const [h, v] of tamanhos){ letras += v; if (v > q){ q = v; corpo = h; } }
   const titulo = x => (x.h > corpo * 1.08 ? 2 : 0) + (x.dif ? 1 : 0) + (x.folga > corpo * 1.8 ? 1 : 0);
 
-  let caps = capitulosDoSumario(sum, total), origem = 'sumario';
+  let caps = capitulosDoSumario(sum, total), origem = mapa.length ? 'mapa' : 'sumario';
   if (!caps.length){ caps = capitulosDoImpresso(toc, cSec.filter(x => titulo(x) >= 1), total); origem = 'impresso'; }
   const inicio = caps.length ? Math.min(...caps.map(c => c.p)) : 1;
 

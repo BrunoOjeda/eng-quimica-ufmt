@@ -643,7 +643,7 @@ async function comecar(antes){
   await pintar();
   if (antes && antes.y) scrollTo(0, antes.y);
   // leituras interrompidas e índices de versões antigas do site são refeitos
-  for (const x of Bib.values()) if (!Indices.has(x.id) || Indices.get(x.id).v !== VERSAO_INDICE) await indexar(x.id);
+  for (const x of Bib.values()) if (indiceVelho(x.id)) await indexar(x.id);
 }
 const QUENTE = (window.claude && window.claude.hot) || {};
 if (QUENTE.snapshot) QUENTE.snapshot(() => Object.assign(fotoRascunho(), {y: Math.round(scrollY)}));
