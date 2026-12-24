@@ -406,9 +406,144 @@ function secoesDoTexto(cand){
   return melhor;
 }
 
-/* Livros da bibliografia que circulam sem marcadores. Linhas "título|página do PDF"; "-" no início marca seção.
+/* Livros da bibliografia que circulam sem marcadores, ou com marcadores incompletos. Linhas "título|página do PDF"; "-" no início marca seção.
    Só vale para o arquivo com o mesmo número de páginas. */
 const MAPAS = {
+  peters: {total: 923, sempre: true, m: `1. Introdução ao projeto de instalações|15
+-Projeto em engenharia química|16
+-Considerações gerais do projeto e estimativa de custos|18
+-Fatores que afetam a rentabilidade|19
+-Projeto ótimo|20
+-Considerações práticas no projeto|23
+-A abordagem do projeto|25
+2. Desenvolvimento do projeto de processo|27
+-Procedimento de um projeto|28
+-Informações de projeto na literatura|33
+-Diagramas de fluxo|34
+-Projeto preliminar|36
+-Comparação de processos diferentes|48
+-Projeto e especificação de equipamentos|50
+-Ampliação de escala|50
+-Fatores de segurança|53
+-Folhas de especificação|54
+-Materiais de construção|56
+3. Considerações gerais de projeto|61
+-Riscos à saúde e segurança|61
+-Prevenção de perdas|76
+-Proteção ambiental|89
+-Localização da planta|105
+-Arranjo físico da planta|109
+-Operação e controle da planta|110
+-Utilidades|112
+-Projeto estrutural|113
+-Armazenamento|114
+-Manuseio de materiais|115
+-Patentes|116
+4. Projeto auxiliado por computador|124
+-Planilhas eletrônicas|126
+-Programas de projeto de equipamentos e de propriedades|131
+-Síntese de processos|131
+-Simuladores de fluxograma|139
+-Graus de liberdade|142
+-Reciclo e ordem de cálculo|144
+5. Contabilidade de custos e ativos|151
+-Procedimento contábil|152
+-Balanço patrimonial|154
+-Demonstração de resultado|156
+-Métodos de contabilidade de custos|159
+6. Estimativa de custos|164
+-Fluxo de caixa de operações industriais|164
+-Fatores que afetam investimento e custos de produção|168
+-Investimento de capital: fixo e circulante|171
+-Estimativa do investimento de capital|172
+-Índices de custo|177
+-Componentes do investimento fixo|180
+-Métodos para estimar o investimento|193
+-Estimativa do custo total do produto|206
+-Custos diretos de produção|211
+-Encargos fixos|218
+-Custos gerais da planta e administrativos|219
+-Distribuição, pesquisa e financiamento|221
+-Lucro bruto e ponto de equilíbrio|222
+7. Juros e custos do investimento|230
+-Tipos de juros|230
+-Taxas nominal e efetiva|232
+-Juros contínuos|236
+-Valor presente e desconto|239
+-Anuidades|240
+-Perpetuidades e custo capitalizado|244
+-Fluxo de caixa contínuo|246
+-Custo do capital|260
+8. Impostos e seguros|267
+-Tipos de impostos|267
+-Imposto de renda|268
+-Seguros|276
+9. Depreciação|281
+-Tipos de depreciação|283
+-Vida útil|284
+-Valor residual e valor contábil|290
+-Métodos de depreciação|292
+-Avaliação dos métodos de depreciação|305
+10. Rentabilidade, alternativas de investimento e substituição|309
+-Padrões de rentabilidade e custo do capital|310
+-Bases para avaliar a rentabilidade|311
+-Taxa de retorno sobre o investimento|312
+-Fluxo de caixa descontado|315
+-Valor presente líquido|318
+-Custo capitalizado|322
+-Tempo de retorno do capital|323
+-Retornos aceitáveis|328
+-Alternativas de investimento|329
+-Investimento incremental|334
+-Comparação das medidas de rentabilidade|337
+-Substituição de equipamentos|343
+11. Projeto ótimo e estratégia de projeto|355
+-Custos incrementais e considerações práticas|356
+-Condição ótima com uma variável|358
+-Condição ótima com duas ou mais variáveis|359
+-Ponto de equilíbrio e programa de produção|363
+-Taxa ótima de produção|364
+-Operações cíclicas|367
+-Diâmetro econômico de tubulação|375
+-Vazão ótima de água de resfriamento|382
+-Razão de refluxo ótima|385
+-Programação linear|390
+-Algoritmo simplex|402
+-Programação dinâmica|407
+-Multiplicadores de Lagrange|416
+-Método da descida mais íngreme|417
+12. Seleção de materiais e fabricação de equipamentos|435
+13. O relatório de projeto|466
+14. Transferência e manuseio de materiais: projeto e custos|492
+-Bombas e tubulações|493
+-Efeitos do atrito|500
+-Padrões e projeto de tubulações|506
+-Custos de tubulações|511
+-Bombas|529
+-Medição de vazão|548
+-Tanques, vasos de pressão e armazenamento|550
+-Filtros|557
+-Outros equipamentos|570
+15. Equipamentos de transferência de calor: projeto e custos|593
+-Teoria básica|594
+-Coeficientes globais e força motriz média|599
+-Coeficientes de película|606
+-Perda de carga em trocadores|610
+-Seleção de trocadores|620
+-Custos de trocadores|629
+-Projeto ótimo de trocadores|635
+-Métodos gerais de projeto|656
+16. Transferência de massa e reatores: projeto e custos|663
+-Contatores de estágios finitos|665
+-Velocidade máxima do vapor|670
+-Eficiência de pratos e colunas|675
+-Perda de carga em pratos|681
+-Torres de recheio|701
+-Comparação entre pratos e recheio|720
+-Custos de equipamentos de transferência de massa|721
+-Secadores|727
+-Reatores|728
+17. Análise estatística no projeto|754`},
   shreve: {total: 119, m: `1. Processamento químico|14
 -Operações unitárias e conversões químicas|14
 -Fontes de informação|17
@@ -493,11 +628,11 @@ const MAPAS = {
 -8.5 Resolução pelo método evolutivo|29
 -8.7 Resolução pelo método da superestrutura|30`}
 };
-function mapaDoLivro(id, total){
-  const b = Bib.get(id), k = b && (b.livros || []).find(l => MAPAS[l] && MAPAS[l].total === total);
+function mapaDoLivro(id, total, temMarcadores){
+  const b = Bib.get(id), k = b && (b.livros || []).find(l => MAPAS[l] && MAPAS[l].total === total && (!temMarcadores || MAPAS[l].sempre));  // sempre: os marcadores do arquivo pulam capítulos
   return k ? MAPAS[k].m.split('\n').map(l => { const i = l.lastIndexOf('|'), s = l[0] === '-'; return {nivel: s ? 2 : 1, t: l.slice(s ? 1 : 0, i), p: +l.slice(i + 1)}; }) : [];
 }
-const indiceVelho = id => { const a = Indices.get(id); return !a || a.v !== VERSAO_INDICE || (!['sumario', 'mapa'].includes(a.origem) && mapaDoLivro(id, a.total).length > 0); };
+const indiceVelho = id => { const a = Indices.get(id); return !a || a.v !== VERSAO_INDICE || (a.origem !== 'mapa' && mapaDoLivro(id, a.total, a.origem === 'sumario').length > 0); };
 
 const indexando = new Map();  // arquivo -> {p, total, ctl}
 async function indexarLivro(id){
@@ -510,7 +645,7 @@ async function indexarLivro(id){
 async function fazerIndice(id, st){
   const doc = await abrirLivro(id), total = st.total = doc.numPages;
   let sum = await lerSumario(doc).catch(() => []);
-  const mapa = sum.length < 3 ? mapaDoLivro(id, total) : [];
+  const mapa = mapaDoLivro(id, total, sum.length >= 3);
   if (mapa.length) sum = mapa;
   const textos = new Array(total + 1).fill(''), maior = {}, tamanhos = new Map();
   const cEx = [], cSol = [], cSec = [], cCap = [], cRev = [], cFim = [], cTit = [], toc = [], todasFontes = new Set();
