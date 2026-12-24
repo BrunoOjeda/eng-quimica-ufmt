@@ -98,7 +98,7 @@ function linhaDisc(d, achados, abreGrupo){
       el('h2', null, el('a', {href: '#d-' + d.id, text: d.nome}), sit ? el('span', {class: 'selo sit', text: sit}) : null, COM_CONTEUDO[d.id] ? el('span', {class: 'selo sit', text: 'Resumos prontos'}) : null),
       el('p', {class: 'meta'}, d.ch + ' h', d.pre.length ? ['. Depende de ', d.pre.map(p => DISC[p].nome).join(' e ')] : null),
       achados && achados.length ? el('p', {class: 'meta achou', text: achados.slice(0, 4).join(', ') + (achados.length > 4 ? ' e mais ' + (achados.length - 4) : '')}) : null),
-    el('div', {class: 'disc-livro'}, pdf ? [icone('livro'), el('span', {text: tituloArquivo(pdf.id)})] : b ? el('span', {class: 'falta', text: 'Falta o PDF: ' + b.a}) : el('span', {class: 'falta', text: 'Livro a definir'})),
+    el('div', {class: 'disc-livro'}, pdf ? [icone('livro'), el('span', {text: tituloArquivo(pdf.id)})] : b ? el('span', {class: 'falta', text: 'Livro: ' + b.a}) : el('span', {class: 'falta', text: 'Livro a definir'})),
     el('div', {class: 'disc-prog'}, el('span', {text: n ? n + ' de ' + tot + ' vistos' : plural(tot, 'conteúdo', 'conteúdos')}), el('span', {class: 'barra'}, el('span', {style: 'width:' + Math.min(100, n / tot * 100) + '%'}))));
 }
 
@@ -142,7 +142,7 @@ async function telaDisc(r){
 function faltaLivro(d, frase){
   const b = LIVROS[d.principal], ap = d.apoio.map(refLivro);
   return el('div', {class: 'vazio-livro'},
-    el('h3', {text: b ? 'Falta o livro' : 'Livro a definir'}),
+    el('h3', {text: b ? 'Aqui entra o seu PDF do livro' : 'Livro a definir'}),
     el('p', {text: frase}),
     b ? el('p', null, 'Livro principal: ', el('strong', {text: refLivro(d.principal)}), ' (' + detalheLivro(b) + ')', ap.length ? '. Também servem: ' + ap.join('; ') + '.' : '.') : el('p', {text: 'O plano do curso deixa a bibliografia desta disciplina com quem dá a aula. Adicione o livro ou a apostila indicada.'}),
     el('div', {class: 'acoes'}, pedirPdf('Adicionar o PDF', d.id, 'cheio'), el('a', {class: 'bt', href: '#livros', text: 'Ver todos os livros do curso'})));
@@ -171,7 +171,7 @@ function abaConteudos(cx, refaz){
   function pintaLista(){
     const vis = cx.tops.filter(passa); let cap = null; ul.replaceChildren();
     for (const t of vis){
-      if (t.cap && t.cap !== cap){ cap = t.cap; ul.append(el('h3', {class: 'grupo', text: 'Capítulo ' + cap})); }
+      if (t.cap && t.cap !== cap){ cap = t.cap; ul.append(el('h3', {class: 'grupo', text: rotuloCap(cap)})); }
       const cb = el('input', {type: 'checkbox', id: 'sel-' + t.id, checked: v.sel.has(t.id), 'aria-label': 'Selecionar ' + t.t, onchange: () => { if (cb.checked) v.sel.add(t.id); else v.sel.delete(t.id); pintaBarra(); }});
       ul.append(el('div', {class: 'top' + (t.id === v.aberto ? ' ativo' : '')}, el('label', {class: 'caixa'}, cb), el('button', {class: 'top-nome', type: 'button', 'aria-current': t.id === v.aberto ? 'true' : null, onclick: () => abre(t.id)}, t.t, cai.has(t.id) ? el('span', {class: 'cai-em', text: cai.get(t.id)}) : null), p[t.id] ? selo(p[t.id]) : null));
     }
@@ -199,18 +199,19 @@ function abaConteudos(cx, refaz){
   return raizEl;
 }
 function detalheTopico(cx, t, refaz, voltar){
+  cx = cxDe(cx, t);
   const d = cx.d, modo = pref().modo, x = (prog(d.id).top || {})[t.id], secs = secoesDe(cx, t), exs = exemplosDe(cx, t), art = el('article', {class: 'topico'});
   const bloco = (h, ...f) => el('section', {class: 'bloco'}, el('h3', {text: h}), f);
   art.append(el('button', {class: 'bt leve volta', type: 'button', onclick: voltar}, icone('esquerda'), 'Conteúdos'), el('h2', {text: t.t}),
     el('div', {class: 'acoes'}, passosDoConteudo(cx, t, modo).length > 1 ? botao('Revisar só este (' + MODOS[modo].bt + ')', () => abrirSessao(d.nome + ': ' + t.t, modo, passosDoConteudo(cx, t, modo), '#d-' + d.id), 'cheio') : null, botoesProva(d, t, refaz), x ? selo(x) : null));
-  if (t.breve) art.append(bloco(modo === 'breve' ? 'Resumo breve' : 'Resumo completo', verResumo(t, modo), t.gerado ? el('div', {class: 'acoes'}, botao('Apagar este resumo', async () => { if (await confirmar('Apagar o resumo, os cartões e as questões deste conteúdo?', 'Apagar')){ delete E.ger[chaveGer(d.id, t.id)]; gravar('ger', chaveGer(d.id, t.id)); refaz(); } }, 'leve')) : null));
+  if (t.breve) art.append(bloco(modo === 'breve' ? 'Resumo breve' : 'Resumo completo', verResumo(t, modo), !t.gerado && cx.cont ? el('p', {class: 'nota', text: 'Base: ' + baseDoResumo(livroDe(cx, t), t) + '.'}) : null, t.gerado ? el('div', {class: 'acoes'}, botao('Apagar este resumo', async () => { if (await confirmar('Apagar o resumo, os cartões e as questões deste conteúdo?', 'Apagar')){ delete E.ger[chaveGer(d.id, t.id)]; gravar('ger', chaveGer(d.id, t.id)); refaz(); } }, 'leve')) : null));
   else art.append(semResumo(cx, t, secs, refaz));
   if (cx.pdf && cx.ix && cx.ix.caps.length) art.append(bloco('No livro',
     el('ul', {class: 'secs'}, secs.map(s => el('li', null, el('button', {class: 'ligacao', type: 'button', text: (s.s ? (s.s.n ? s.s.n + ' ' : '') + s.s.t : nomeCap(s.c)), onclick: () => janelaLivro(cx.pdf.id, s.p, s.s && s.s.y)}), el('span', {class: 'nota', text: ' p. ' + s.p + (s.fim > s.p ? ' a ' + s.fim : '') + ' do PDF'})))),
     secs.length ? null : el('p', {class: 'nota', text: 'Não achei este conteúdo no sumário do livro.'}),
     botao(secs.length ? 'Ajustar as seções' : 'Escolher as seções', () => ajustarSecoes(cx, t, refaz), 'leve')));
   if (exs.length) art.append(bloco('Exemplos do livro', fichasEx(cx, exs, t)));
-  else if (!cx.pdf && t.breve) art.append(bloco('Exemplos do livro', el('p', {text: 'Com o PDF do ' + refLivro(cx.cont.livroBase) + ' aqui, você abre as seções deste conteúdo e faz os exemplos com a solução coberta.'}), el('div', {class: 'acoes'}, pedirPdf('Adicionar o PDF', d.id))));
+  else if (!cx.pdf && t.breve) art.append(bloco('Exemplos do livro', el('p', {text: 'Com o PDF do ' + refLivro(livroDe(cx, t)) + ' aqui, você abre as seções deste conteúdo e faz os exemplos com a solução coberta.'}), el('div', {class: 'acoes'}, pedirPdf('Adicionar o PDF', d.id))));
   if ((t.cartoes || []).length){ const al = el('div', null, botao('Treinar ' + plural(t.cartoes.length, 'cartão', 'cartões'), () => al.replaceChildren(verCartoes(d.id, t)))); art.append(bloco('Cartões', al)); }
   if ((t.questoes || []).length) art.append(bloco('Questões', emSequencia(t.questoes, (q, pronto) => verQuestao(d.id, t, q, {aoResponder: pronto}), 'Fazer ' + plural(t.questoes.length, 'questão', 'questões'), 'Questão', 'Próxima questão')));
   art.append(bloco('Minhas anotações', anotacoes(d.id, t.id)),
@@ -526,7 +527,7 @@ function telaLivros(){
     const m = new Map(); for (const d of ds) (m.get(d.principal) || m.set(d.principal, []).get(d.principal)).push(d);
     sec.append(el('h3', {class: 'grupo', text: nomeSem(s)}), el('ul', {class: 'linhas simples'}, Array.from(m, ([id, l]) => {
       const tem = arquivoDe(id), rep = vistos.has(id); vistos.add(id);
-      return el('li', null, el('div', null, el('strong', {text: refLivro(id)}), el('p', {class: 'meta'}, detalheLivro(LIVROS[id]) + '. ', juntar(l.map(d => linkDisc(d.id))))), el('span', {class: 'selo ' + (tem ? 'e-dia' : 'e-novo'), text: tem ? 'Já está aqui' : rep ? 'Já listado antes' : 'Falta'}));
+      return el('li', null, el('div', null, el('strong', {text: refLivro(id)}), el('p', {class: 'meta'}, detalheLivro(LIVROS[id]) + '. ', juntar(l.map(d => linkDisc(d.id))))), el('span', {class: 'selo ' + (tem ? 'e-dia' : 'e-novo'), text: tem ? 'Já está aqui' : rep ? 'Já listado antes' : 'Sem PDF'}));
     })));
   }
   t.append(sec);

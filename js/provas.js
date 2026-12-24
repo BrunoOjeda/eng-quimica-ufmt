@@ -116,7 +116,7 @@ function formProva(id){
       const todos = botao('', () => { const liga = !g.l.every(x => sel.has(x.id)); g.l.forEach((x, i) => { caixas[i].checked = liga; if (liga) sel.add(x.id); else sel.delete(x.id); }); erro.hidden = true; acerta(); }, 'leve');
       const acerta = () => { todos.textContent = g.l.every(x => sel.has(x.id)) ? 'Desmarcar' : 'Marcar todos'; contar1(); };
       acerta();
-      return el('section', {class: 'cap-marca'}, el('div', null, el('h3', {text: g.cap ? 'Capítulo ' + g.cap : 'Conteúdos da ementa'}), todos),
+      return el('section', {class: 'cap-marca'}, el('div', null, el('h3', {text: g.cap ? rotuloCap(g.cap) : 'Conteúdos da ementa'}), todos),
         g.l.map((x, i) => el('label', {class: 'linha-sec'}, caixas[i], el('span', {text: x.t}), m[x.id] ? selo(m[x.id]) : null)));
     }));
     contar1();
@@ -192,7 +192,7 @@ function banco(cx, tops){
   const q = [], ex = [], ja = new Set(), est = new Map();
   for (const t of tops){
     for (const x of t.questoes || []){ q.push({k: 'q', top: t.id, q: x.id}); if (x.est) est.set(x.id, x.est); }
-    if (cx.pdf) for (const e of exemplosDe(cx, t)) if (e.s && !ja.has(e.k)){ ja.add(e.k); ex.push({k: 'ex', top: t.id, e: chaveEx(cx.pdf, e)}); }
+    const c = cxDe(cx, t); if (c.pdf) for (const e of exemplosDe(c, t)){ const k = chaveEx(c.pdf, e); if (e.s && !ja.has(k)){ ja.add(k); ex.push({k: 'ex', top: t.id, e: k}); } }
   }
   return {q, ex, est};
 }
@@ -235,7 +235,7 @@ function blocoSimulado(id, cx, tops){
   const [cN, rN] = campo('n', 'Quantidade', []), [, rT] = campo('tipo', 'De onde', tipos), [, rL] = campo('lim', 'Tempo', TEMPOS);
   function pintaN(){ const l = quantas(), v = l.includes(cfg.n) ? cfg.n : l.filter(x => x <= cfg.n).pop() || l[0]; cN.replaceChildren(...opcoes(l.map(x => [String(x), plural(x, 'questão', 'questões')]), String(v))); }
   pintaN();
-  const semNada = tops.filter(x => !(x.questoes || []).length && !(cx.pdf && exemplosDe(cx, x).some(e => e.s)));
+  const semNada = tops.filter(x => !(x.questoes || []).length && !(cxDe(cx, x).pdf && exemplosDe(cxDe(cx, x), x).some(e => e.s)));
   sec.append(el('div', {class: 'filtros tres'}, rN, rT, rL),
     el('div', {class: 'acoes'}, botao('Gerar simulado', () => gerarSimulado(id, Object.assign({}, cfg, {n: Number(cN.value)})), meu && !meu.entregue ? '' : 'cheio')),
     el('p', {class: 'nota', text: 'Banco destes conteúdos: ' + [b.q.length ? plural(b.q.length, 'questão', 'questões') + (b.est.size ? ' (' + b.est.size + ' no estilo das provas)' : '') : null, b.ex.length ? plural(b.ex.length, 'exemplo do livro', 'exemplos do livro') : null].filter(Boolean).join(' e ') + '. O resultado sai só no fim, com a resolução.'}));

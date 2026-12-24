@@ -73,13 +73,25 @@ function cobertura(titulo, frase){
 }
 const chaveSec = (c, s) => (c.n || 'x' + c.p) + '|' + (s ? s.n || 'p' + s.p : '*');
 function listaSecs(ix){ return ix.caps.flatMap((c, i) => c.secs.length ? c.secs.map((s, j) => ({cap: i, c, s, k: chaveSec(c, s), p: s.p, fim: c.secs[j + 1] ? Math.max(s.p, c.secs[j + 1].p) : (c.revs.find(r => r.p >= s.p) || {p: c.fim}).p})) : [{cap: i, c, s: null, k: chaveSec(c, null), p: c.p, fim: c.fim}]); }
+const livroDe = (cx, t) => t.livro || (cx.cont && cx.cont.livroBase);
+/* Conteúdo escrito com outro livro da disciplina: vale o PDF dele, se estiver aqui. */
+function cxDe(cx, t){
+  if (!t.livro || (cx.pdf && cx.pdf.livros.includes(t.livro))) return cx;
+  const pdf = arquivoDe(t.livro);
+  return Object.assign({}, cx, {pdf, ix: pdf && indiceDe(pdf.id)});
+}
 /* Onde cada conteúdo está no livro: escolha da pessoa, seções do material curado ou palavras-chave da ementa. */
 function secoesDe(cx, t){
-  if (!cx.ix || !cx.ix.caps.length) return [];
+  if (!cx.ix || !cx.ix.caps.length || (t.livro && !cx.pdf.livros.includes(t.livro))) return [];
   const todas = listaSecs(cx.ix), manual = (pref().mapa[cx.d.id] || {})[t.id];
-  if (manual) return todas.filter(x => manual.includes(x.k));
-  if (t.secoes && cx.cont && cx.pdf && cx.pdf.livros.includes(cx.cont.livroBase)){ const r = todas.filter(x => x.s && t.secoes.includes(x.s.n)); if (r.length) return r; }
+  if (manual){ const r = todas.filter(x => manual.includes(x.k)); if (r.length) return r; }
   const frases = (t.k || []).concat(t.t), r = new Map();
+  if (t.secoes && cx.pdf && cx.pdf.livros.includes(livroDe(cx, t))){
+    const r = todas.filter(x => x.s ? t.secoes.includes(x.s.n) : t.secoes.some(n => n.includes('.') && n.split('.')[0] === x.c.n));  // sem seções achadas no PDF, vale o capítulo
+    // "20", sem ponto, é um capítulo de livro que não numera as seções: valem as de título parecido ou o capítulo todo
+    for (const n of t.secoes) if (!n.includes('.')){ const c = todas.filter(x => x.c.n === n), a = c.filter(x => x.s && frases.some(f => cobertura(x.s.t, f) > 0)); r.push(...(a.length ? a : c)); }
+    if (r.length) return r;
+  }
   for (const c of cx.ix.caps) if (frases.some(f => cobertura(c.t, f) >= 0.6)) for (const x of todas) if (x.c === c) r.set(x.k, x);
   for (const x of todas) if (x.s && frases.some(f => cobertura(x.s.t, f) > (palavras(f).length > 1 ? 0 : 0.2))) r.set(x.k, x);
   return Array.from(r.values());
@@ -98,8 +110,10 @@ function nomeEx(chave){
 }
 function exemplosDe(cx, t){
   if (!cx.ix) return [];
-  const secs = secoesDe(cx, t), r = cx.ix.exs.filter(e => secs.some(x => x.cap === e.cap && (!x.s || x.s.n === e.sec)));
-  return r;
+  const secs = secoesDe(cx, t), meu = cx.pdf && cx.pdf.livros.includes(livroDe(cx, t)), rec = meu ? cx.ix.exs.filter(e => recomendado(t, e)) : [];
+  // capítulo inteiro traz exemplos de outros assuntos: ficam só os indicados
+  if (rec.length && (secs.some(x => !x.s) || !(t.secoes || []).length || t.secoes.some(n => !n.includes('.')))) return rec;
+  return cx.ix.exs.filter(e => rec.includes(e) || secs.some(x => x.cap === e.cap && (!x.s || x.s.n === e.sec)));
 }
 const recomendado = (t, e) => (t.exemplos || []).some(x => x.replace('/', '_').replace('.', '-') === e.k);
 /* Ordem para revisar pouco e bem: vencidos e errados, depois os recomendados, depois os que faltam. */
@@ -438,6 +452,7 @@ const MODOS = {
   intensiva: {nome: 'Revisão intensiva', bt: 'intensiva', diz: 'Resumo completo, leitura das seções, todos os exemplos e todas as questões.'},
 };
 function passosDoConteudo(cx, t, modo){
+  cx = cxDe(cx, t);
   const r = [], d = cx.d.id, p = prog(d), secs = secoesDe(cx, t), breve = modo === 'breve';
   if (t.breve) r.push({k: 'resumo', d, top: t.id});
   if (secs.length && (!breve || !t.breve)) r.push({k: 'leitura', d, top: t.id});
@@ -453,11 +468,16 @@ function passosDoConteudo(cx, t, modo){
 function capitulosDe(cx){
   if (cx.ix && cx.ix.caps.length){
     const l = livroDoPdf(cx.pdf), secs = cx.tops.map(t => [t, new Set(secoesDe(cx, t).map(x => x.cap))]);
-    return cx.ix.caps.map((c, i) => ({i, c, nome: nomeCap(c), chave: l + '__' + capKey(c, i), tops: secs.filter(x => x[1].has(i)).map(x => x[0])}));
+    return cx.ix.caps.map((c, i) => ({i, c, nome: nomeCap(c), chave: l + '__' + capKey(c, i), tops: secs.filter(x => x[1].has(i)).map(x => x[0])}))
+      .concat(capsEscritos(cx, secs.filter(x => !x[1].size).map(x => x[0])));
   }
-  const m = new Map();
-  for (const t of cx.cont ? cx.tops : []) (m.get(t.cap) || m.set(t.cap, []).get(t.cap)).push(t);
-  return Array.from(m, ([nome, tops]) => ({i: null, c: null, nome, chave: cx.cont.livroBase + '__c' + parseInt(nome, 10), tops}));
+  return capsEscritos(cx, cx.tops);
+}
+/* Capítulos tirados dos resumos, para quem está sem o PDF ou para o que veio de outro livro. */
+function capsEscritos(cx, tops){
+  const m = new Map(), chave = t => livroDe(cx, t) + '__c' + (parseInt(t.cap, 10) || norm(t.cap).replace(/\W+/g, '-').slice(0, 24));
+  for (const t of cx.cont ? tops : []) if (t.cap && t.breve) (m.get(chave(t)) || m.set(chave(t), {i: null, c: null, nome: rotuloCap(t.cap), chave: chave(t), tops: []}).get(chave(t))).tops.push(t);
+  return Array.from(m.values());
 }
 function passosDoCapitulo(cx, cp, modo){
   const c = cp.c, d = cx.d.id, capk = cp.chave, r = [], breve = modo === 'breve', p = prog(d), tops = cp.tops;
@@ -506,9 +526,9 @@ async function montarPasso(s, x, pronto){
   if (x.k === 'q'){ const q = (t.questoes || []).find(z => z.id === x.q); if (!q) return some('Esta questão não existe mais.'); return verQuestao(d, t, q, {mudo: x.teste, aoResponder: (r, certo) => pronto({k: 'q', d, top: x.top, q: x.q, r}, x.teste)}); }
   if (x.k === 'ex'){ const a = acharExemplo(x.e); if (!a) return some(nomeEx(x.e) + ': o PDF deste livro não está neste navegador. Adicione em Livros para fazer.'); return verExemplo(d, a.pdf, a.e, {aoResponder: r => pronto({k: 'ex', d, top: x.top, e: x.e, r})}); }
   if (x.k === 'leitura'){
-    const secs = secoesDe(cx, t); if (!secs.length) return some('O PDF deste livro não está neste navegador.');
+    const cl = cxDe(cx, t), secs = secoesDe(cl, t); if (!secs.length) return some('O PDF deste livro não está neste navegador.');
     pronto();
-    const alvo = el('div', {class: 'leitor'}), leitor = criarLeitor(alvo, cx.pdf.id, {p: secs[0].p, y: secs[0].s && secs[0].s.y, semMarcas: true}); alvo.destruir = () => leitor.destruir();
+    const alvo = el('div', {class: 'leitor'}), leitor = criarLeitor(alvo, cl.pdf.id, {p: secs[0].p, y: secs[0].s && secs[0].s.y, semMarcas: true}); alvo.destruir = () => leitor.destruir();
     return el('div', {class: 'leitura'}, el('p', {class: 'nota', text: 'Leia com o papel ao lado e anote o que não souber explicar.'}), el('div', {class: 'acoes'}, secs.map(z => el('button', {class: 'bt', type: 'button', text: (z.s ? (z.s.n ? z.s.n + ' ' : '') + z.s.t : z.c.t) + ', p. ' + z.p, onclick: () => leitor.ir(z.p, false, z.s && z.s.y)}))), alvo);
   }
   if (x.k === 'auto') return el('div', {class: 'auto'}, el('p', {class: 'grande', text: t.t}), el('p', {text: 'Sem olhar: você explicaria isto para outra pessoa?'}),
@@ -528,7 +548,7 @@ async function montarPasso(s, x, pronto){
 }
 /* Problemas do livro: guardados por capítulo e número, sem copiar o enunciado. */
 function nomeProb(k){ const m = /__c([^_]+)_(.+)$/.exec(k); return m ? 'Problema ' + m[2].replace(/-/g, '.') + ' do capítulo ' + m[1] : 'Problema'; }
-const nomeCapChave = k => 'Capítulo ' + k.slice(k.lastIndexOf('__') + 3);
+const nomeCapChave = k => { const n = k.slice(k.lastIndexOf('__') + 3); return /^\d/.test(n) ? 'Capítulo ' + n : inicial(n.replace(/-/g, ' ')); };
 function anotarProblema(d, capk){
   const num = el('input', {class: 'campo curto', id: 'prob-num', placeholder: 'Ex.: 15', autocomplete: 'off'}), lista = el('ul', {class: 'marcas-prob'});
   const pinta = () => lista.replaceChildren(...Object.entries(prog(d).p || {}).filter(([k]) => k.startsWith(capk + '_')).map(([k, x]) => el('li', {class: 'selo r-' + x.r, text: k.slice(capk.length + 1).replace(/-/g, '.') + ': ' + RESP[x.r].toLowerCase()})));

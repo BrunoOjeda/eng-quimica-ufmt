@@ -122,7 +122,7 @@ function formula(tex, bloco, grande){
 /* Texto com $fórmula$, $$fórmula em bloco$$ e **negrito**. Tudo vira nó de texto; nada é lido como HTML. */
 function rico(s, alvo, grande){
   const f = alvo || el('span');
-  const t = String(s == null ? '' : s).replace(/R\$/g, 'R\ue000');
+  const t = String(s == null ? '' : s).replace(/(^|[\s(])(R|US)\$(?=\s?\d)/g, '$1$2\ue000');  // dinheiro não abre fórmula
   for (const p of t.split(/(\$\$[\s\S]+?\$\$|\$[^$]+?\$|\*\*[^*]+?\*\*)/)){
     if (!p) continue;
     if (p.length > 4 && p.startsWith('$$') && p.endsWith('$$')) f.append(formula(p.slice(2, -2).trim(), true));
@@ -235,6 +235,17 @@ function refLivro(id){
   const b = LIVROS[id]; if (!b) return '';
   return b.a + ', ' + b.t;
 }
+/* "20. Bombas" -> "Capítulo 20. Bombas"; "10 e 11. ..." -> "Capítulos ..."; apêndice fica como está. */
+const rotuloCap = c => /^\d+ (e|a) \d/.test(c) ? 'Capítulos ' + c : /^\d/.test(c) ? 'Capítulo ' + c : c;
+/* De onde saiu o resumo: livro e seções (ou capítulos, nos livros sem seção numerada). */
+function baseDoResumo(livro, t){
+  if (t.ref) return refLivro(livro) + ', ' + t.ref;
+  const s = t.secoes || [], sec = s.filter(x => x.includes('.')), cap = s.filter(x => !x.includes('.')), partes = [];
+  if (cap.length) partes.push((cap.length > 1 ? 'capítulos ' : 'capítulo ') + juntarNomes(cap));
+  if (sec.length) partes.push((sec.length > 1 ? 'seções ' : 'seção ') + juntarNomes(sec));
+  return refLivro(livro) + ', ' + (partes.join(', ') || rotuloCap(t.cap || '').toLowerCase());
+}
+const juntarNomes = l => l.length > 1 ? l.slice(0, -1).join(', ') + ' e ' + l[l.length - 1] : l.join('');
 function detalheLivro(b){
   return [b.e ? b.e + ' ed.' : null, b.ed, b.ano, b.l === 'en' ? 'em inglês' : null].filter(Boolean).join(', ');
 }

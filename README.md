@@ -16,13 +16,17 @@ A grade é a do Projeto Pedagógico do Curso 2021-2029. Site independente, sem v
 
 - `index.html`, `estilo.css` e `js/`: a página. Os scripts carregam nesta ordem: base, livros, estudo, provas, telas.
 - `dados/curso.json`: disciplinas, ementas, conteúdos e bibliografia.
-- `dados/conteudo/`: resumos, cartões e questões. Hoje só há Cálculo I.
+- `dados/conteudo/`: resumos, cartões e questões. As disciplinas prontas estão em `indice.json`.
 - `dados/provas/`: questões novas no estilo das provas de cada disciplina. Hoje está vazio.
 
 ## Conteúdo de uma disciplina nova
 
 1. Criar `dados/conteudo/<disciplina>.json` no mesmo formato de `calculo-1.json`.
 2. Registrar a disciplina e os títulos dos conteúdos em `dados/conteudo/indice.json`.
+
+`livroBase` é o livro da disciplina. Um conteúdo escrito com outro livro leva `livro` com o id dele. Em `secoes`,
+"5.3" é uma seção e "20", sem ponto, é um capítulo inteiro (para livros que não numeram as seções). `ref`, quando
+existe, é o texto que aparece na linha "Base:" no lugar das seções. Conteúdo sem `breve` aparece na lista, sem resumo.
 
 O texto é sempre explicação própria, com o capítulo e a seção do livro indicados. Não copiar trechos nem enunciados.
 
