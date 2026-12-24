@@ -183,16 +183,17 @@ function exemploResolvido(x){
 }
 /* Gráfico simples, com pontos já calculados: {x:[a,b], y:[c,d], curvas:[{p:[[x,y]...], c:cor, t:tracejada}], areas:[...], pontos:[[x,y,'cheio'|'vazio',rótulo]], textos:[[x,y,t]], leg} */
 function figura(f){
-  const NS = 'http://www.w3.org/2000/svg', W = 460, H = f.h || 260, M = 26, svg = document.createElementNS(NS, 'svg');
+  const NS = 'http://www.w3.org/2000/svg', W = 460, H = f.h || 260, M = 26, longo = !f.sem && String(f.nx ?? '').length > 1, svg = document.createElementNS(NS, 'svg');
   const naBorda = (0 - f.x[0]) / (f.x[1] - f.x[0]) < 0.12, ME = Math.max(M, naBorda ? 14 + 8 * Math.max(0, ...(f.my || []).map(([v, t]) => String(t == null ? v : t).length)) : 0);
   const X = x => ME + (x - f.x[0]) / (f.x[1] - f.x[0]) * (W - M - ME), Y = y => H - M - (y - f.y[0]) / (f.y[1] - f.y[0]) * (H - 2 * M);
   const no = (tag, at, txt) => { const e = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(at)) e.setAttribute(k, v); if (txt != null) e.textContent = txt; svg.append(e); return e; };
   const pts = l => l.map(p => X(p[0]).toFixed(1) + ',' + Y(p[1]).toFixed(1)).join(' ');
-  svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H); svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', f.leg || 'Gráfico');
+  svg.setAttribute('viewBox', '0 0 ' + W + ' ' + (H + (longo ? 16 : 0))); svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', f.leg || 'Gráfico');
   for (const a of f.areas || []) no('polygon', {points: pts(a.p || a), class: 'area' + (a.c ? ' c' + a.c : '')});
   const x0 = Math.min(Math.max(0, f.y[0]), f.y[1]), y0 = Math.min(Math.max(0, f.x[0]), f.x[1]);
-  no('line', {x1: ME - 8, x2: W - M + 10, y1: Y(x0), y2: Y(x0), class: 'eixo'}); no('line', {x1: X(y0), x2: X(y0), y1: H - M + 8, y2: M - 10, class: 'eixo'});
-  no('text', {x: W - M + 14, y: Y(x0) + 4, class: 'rot'}, f.nx ?? 'x'); no('text', {x: X(y0) + 7, y: M - 10, class: 'rot'}, f.ny ?? 'y');
+  if (!f.sem) no('line', {x1: ME - 8, x2: W - M + 10, y1: Y(x0), y2: Y(x0), class: 'eixo'}); if (!f.sem) no('line', {x1: X(y0), x2: X(y0), y1: H - M + 8, y2: M - 10, class: 'eixo'});
+  // nome curto fica na ponta do eixo; nome longo, centralizado embaixo
+  if (!f.sem){ if (longo) no('text', {x: (ME + W - M) / 2, y: H + 10, class: 'rot meio'}, f.nx); else no('text', {x: W - M + 14, y: Y(x0) + 4, class: 'rot'}, f.nx ?? 'x'); no('text', {x: X(y0) + 7, y: M - 10, class: 'rot'}, f.ny ?? 'y'); }
   for (const [v, t] of f.mx || []){ no('line', {x1: X(v), x2: X(v), y1: Y(x0) - 4, y2: Y(x0) + 4, class: 'eixo'}); const noEixo = Math.abs(X(v) - X(y0)) < 1; no('text', {x: X(v) - (noEixo ? 6 : 0), y: Y(x0) + 18, class: 'rot ' + (noEixo ? 'fim' : 'meio')}, t == null ? v : t); }
   for (const [v, t] of f.my || []){ no('line', {x1: X(y0) - 4, x2: X(y0) + 4, y1: Y(v), y2: Y(v), class: 'eixo'}); no('text', {x: X(y0) - 8, y: Y(v) + 4, class: 'rot fim'}, t == null ? v : t); }
   for (const c of f.curvas || []) no('polyline', {points: pts(c.p), class: 'curva' + (c.c ? ' c' + c.c : '') + (c.t ? ' trac' : '')});
