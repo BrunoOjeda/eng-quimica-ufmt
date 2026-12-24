@@ -510,7 +510,7 @@ document.addEventListener('indice', ev => {
 });
 function telaLivros(){
   const t = el('div', {class: 'pagina larga'}), aqui = Array.from(Bib.values()).sort((a, b) => b.em - a.em);
-  const zona = el('div', {class: 'zona'}, el('p', null, el('strong', {text: 'Solte aqui os PDFs dos livros'}), ' ou escolha no aparelho. Pode mandar vários de uma vez.'), pedirPdf('Escolher PDFs', null, 'cheio'), el('p', {class: 'nota', text: 'Os arquivos ficam guardados só neste navegador. O site lê o texto para achar capítulos, exemplos e soluções.'}));
+  const zona = el('div', {class: 'zona'}, el('p', null, el('strong', {text: 'Solte aqui os PDFs dos livros'}), ' ou escolha no aparelho. Pode mandar vários de uma vez.'), pedirPdf('Escolher PDFs', null, 'cheio'), el('p', {class: 'nota', text: 'Os arquivos ficam só neste navegador: nada é enviado nem publicado, e cada aparelho precisa recebê-los uma vez. O site lê o texto para achar capítulos, exemplos e soluções.'}));
   for (const ev of ['dragenter', 'dragover']) zona.addEventListener(ev, e => { e.preventDefault(); zona.classList.add('sobre'); });
   for (const ev of ['dragleave', 'drop']) zona.addEventListener(ev, () => zona.classList.remove('sobre'));
   zona.addEventListener('drop', e => { e.preventDefault(); receberPdfs(Array.from(e.dataTransfer.files)); });
