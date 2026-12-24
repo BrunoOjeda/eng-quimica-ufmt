@@ -1,0 +1,737 @@
+/* Livros: PDFs guardados no navegador, índice automático (capítulos, exemplos, soluções e revisões),
+   leitor de páginas e recortes para fazer os exemplos com a solução coberta. */
+'use strict';
+
+/* ---------- pdf.js ---------- */
+const PDFJS = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/', PDFJS_DADOS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/';
+let pdfjsPromessa = null;
+function carregarPdfjs(){
+  if (!pdfjsPromessa) pdfjsPromessa = carregarScript(PDFJS + 'pdf.min.js').then(() => {
+    if (!window.pdfjsLib) throw new Error('pdf.js');
+    window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS + 'pdf.worker.min.js';
+    return window.pdfjsLib;
+  }).catch(e => { pdfjsPromessa = null; throw e; });
+  return pdfjsPromessa;
+}
+/* Lê do arquivo só os pedaços necessários: um livro grande não precisa caber inteiro na memória. */
+async function abrirPdf(blob){
+  const lib = await carregarPdfjs();
+  class Faixa extends lib.PDFDataRangeTransport {
+    requestDataRange(ini, fim){
+      blob.slice(ini, fim).arrayBuffer().then(b => this.onDataRange(ini, new Uint8Array(b))).catch(e => console.warn('pdf', e));
+    }
+  }
+  const inicio = new Uint8Array(await blob.slice(0, 1 << 18).arrayBuffer());
+  return lib.getDocument({range: new Faixa(blob.size, inicio), isEvalSupported: false, disableAutoFetch: true, disableStream: true, rangeChunkSize: 1 << 18,
+    cMapUrl: PDFJS_DADOS + 'cmaps/', cMapPacked: true, standardFontDataUrl: PDFJS_DADOS + 'standard_fonts/'}).promise;
+}
+
+/* ---------- biblioteca (IndexedDB) ---------- */
+function abrirBanco(){
+  return new Promise((res, rej) => {
+    const r = indexedDB.open(LS + 'biblioteca', 1);
+    r.onupgradeneeded = () => { for (const s of ['livros', 'indices', 'textos']) r.result.createObjectStore(s, {keyPath: 'id'}); };
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  });
+}
+async function noBanco(loja, modo, fn){
+  const db = await abrirBanco();
+  try {
+    return await new Promise((res, rej) => {
+      const t = db.transaction(loja, modo), q = fn(t.objectStore(loja));
+      t.oncomplete = () => res(q ? q.result : undefined);
+      t.onerror = t.onabort = () => rej(t.error);
+    });
+  } finally { db.close(); }
+}
+const Bib = new Map();      // arquivo -> {id, nome, tam, em, livros: [ids da bibliografia], discs: [ids], titulo}
+const Indices = new Map();  // arquivo -> índice automático
+let bibOk = true;
+async function carregarBib(){
+  try {
+    for (const x of await noBanco('livros', 'readonly', s => s.getAll())){ const {blob, ...r} = x; Bib.set(x.id, r); }
+    for (const x of await noBanco('indices', 'readonly', s => s.getAll())) Indices.set(x.id, x);
+  } catch (e) { console.warn('biblioteca', e); bibOk = false; }
+}
+/* O mesmo PDF recebe o mesmo código em qualquer navegador, e o progresso dos exemplos acompanha. */
+async function codigoArquivo(f){
+  const pedacos = await Promise.all([f.slice(0, 65536).arrayBuffer(), f.slice(Math.max(0, f.size - 65536)).arrayBuffer()]);
+  let a = 0xdeadbeef ^ f.size, b = 0x41c6ce57 ^ f.size;
+  for (const p of pedacos) for (const c of new Uint8Array(p)){ a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); }
+  a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
+  b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+  return 'f' + (4294967296 * (2097151 & b) + (a >>> 0)).toString(36);
+}
+async function guardarPdf(f, dados){
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  const id = await codigoArquivo(f), antes = Bib.get(id);
+  const junta = (a, b) => Array.from(new Set([...(a || []), ...(b || [])]));
+  const rec = {id, nome: f.name.replace(/\.pdf$/i, ''), tam: f.size, em: Date.now(), titulo: dados.titulo || (antes && antes.titulo) || '',
+    livros: junta(antes && antes.livros, dados.livros), discs: junta(antes && antes.discs, dados.discs)};
+  // um livro da lista aponta para um arquivo só: o mais recente
+  for (const outro of Bib.values()) if (outro.id !== id && outro.livros.some(l => rec.livros.includes(l))){
+    outro.livros = outro.livros.filter(l => !rec.livros.includes(l));
+    await atualizarFicha(outro);
+  }
+  await noBanco('livros', 'readwrite', s => s.put(Object.assign({}, rec, {blob: f})));
+  Bib.set(id, rec);
+  return id;
+}
+async function atualizarFicha(rec){
+  const v = await noBanco('livros', 'readonly', s => s.get(rec.id));
+  if (v) await noBanco('livros', 'readwrite', s => s.put(Object.assign(v, rec)));
+}
+async function apagarPdf(id){
+  await fecharLivro(id);
+  for (const loja of ['livros', 'indices', 'textos']) await noBanco(loja, 'readwrite', s => s.delete(id));
+  Bib.delete(id); Indices.delete(id); limparIndice(id);
+}
+const arquivoDe = livro => { for (const x of Bib.values()) if (x.livros.includes(livro)) return x; return null; };
+function tituloArquivo(id){
+  const x = Bib.get(id); if (!x) return '';
+  if (x.titulo) return x.titulo;
+  if (x.livros.length) return refLivro(x.livros[0]).replace(/, volume \d+(?=:|$)/, x.livros.length > 1 ? '' : '$&');
+  return x.nome;
+}
+/* PDFs que servem a uma disciplina: primeiro o escolhido, depois os da bibliografia e os avulsos. */
+function pdfsDaDisc(d){
+  const vistos = new Set(), r = [];
+  const poe = x => { if (x && !vistos.has(x.id)){ vistos.add(x.id); r.push(x); } };
+  poe(Bib.get(pref().principal[d.id]));
+  for (const l of [d.principal, ...d.apoio, ...(d.basica || [])]) if (l) poe(arquivoDe(l));
+  for (const x of Bib.values()) if (x.discs.includes(d.id)) poe(x);
+  return r;
+}
+const pdfAtivo = d => pdfsDaDisc(d)[0] || null;
+
+/* Palpite de qual livro da lista é o arquivo, pelo nome e pelas primeiras páginas. */
+function adivinharLivro(texto, preferidos){
+  const t = ' ' + norm(texto) + ' ';
+  let melhor = null;
+  for (const [id, b] of Object.entries(LIVROS)){
+    const autores = norm(b.a).split(' ').filter(w => w.length > 3 && w !== 'outros'), titulo = b.k.filter(k => !autores.includes(k));
+    const na = autores.filter(w => t.includes(' ' + w + ' ')).length, nt = titulo.filter(w => t.includes(' ' + w + ' ')).length;
+    if (!na && nt < Math.max(3, titulo.length - 1)) continue;
+    let pts = na * 3 + nt * 1.5 - (titulo.length - nt) * 0.4 + (preferidos && preferidos.includes(id) ? 2.5 : 0);
+    if (b.v) pts += new RegExp(' (v|vol|volume|tomo) ?' + b.v + ' ').test(t) ? 2 : / (v|vol|volume|tomo) ?\d /.test(t) ? -2 : b.v === 1 ? 0.2 : 0;
+    if (pts >= 4 && (!melhor || pts > melhor.pts)) melhor = {id, pts};
+  }
+  return melhor ? melhor.id : null;
+}
+/* Outros volumes da mesma obra: um PDF pode trazer todos juntos. */
+function outrosVolumes(id){
+  const b = LIVROS[id]; if (!b || !b.v) return [];
+  const base = s => norm(s).replace(/volume \d+.*/, '');
+  return Object.keys(LIVROS).filter(x => x !== id && LIVROS[x].v && LIVROS[x].a === b.a && base(LIVROS[x].t) === base(b.t));
+}
+
+const docs = new Map();  // arquivo -> promessa do documento aberto
+function abrirLivro(id){
+  if (!docs.has(id)){
+    if (docs.size >= 2) fecharLivro(docs.keys().next().value);
+    const p = noBanco('livros', 'readonly', s => s.get(id)).then(r => { if (!r) throw new Error('sem arquivo'); return abrirPdf(r.blob); });
+    p.catch(() => docs.delete(id));
+    docs.set(id, p);
+  }
+  return docs.get(id);
+}
+async function fecharLivro(id){
+  const p = docs.get(id); if (!p) return;
+  docs.delete(id);
+  for (const k of Array.from(analises.keys())) if (k.startsWith(id + '|')) analises.delete(k);
+  try { (await p).destroy(); } catch (e) {}
+}
+
+/* ---------- leitura de uma página: linhas, colunas e fontes ---------- */
+const analises = new Map();
+async function analisar(id, doc, p){
+  const k = id + '|' + p;
+  if (!analises.has(k)){
+    if (analises.size > 24) analises.delete(analises.keys().next().value);
+    analises.set(k, doc.getPage(p).then(lerPagina));
+  }
+  return analises.get(k);
+}
+const colarLetras = s => /^(?:\S\s){4,}\S/.test(s) ? s.replace(/(\S) (?=\S(?: |$))/g, '$1').replace(/ {2,}/g, ' ') : s;
+const semSimbolo = s => s.replace(/^[^A-Za-zÀ-ú0-9§(]+/, '');
+const percentil = (l, q) => l.length ? l.slice().sort((a, b) => a - b)[Math.min(l.length - 1, Math.floor(l.length * q))] : 0;
+async function lerPagina(page){
+  const vp = page.getViewport({scale: 1}), W = vp.width, H = vp.height;
+  const tc = await page.getTextContent(), T = window.pdfjsLib.Util;
+  const itens = [];
+  for (const t of tc.items){
+    const str = (t.str || '').replace(/[\u0000-\u001f\u007f-\u009f\ufffd\u00ad]/g, '');
+    if (!str.trim()) continue;
+    const m = T.transform(vp.transform, t.transform);
+    if (Math.abs(m[1]) > Math.abs(m[0])) continue;  // texto na vertical
+    itens.push({x: m[4], y: m[5], w: t.width, h: Math.hypot(m[2], m[3]) || t.height || 10, s: str, f: t.fontName});
+  }
+  itens.sort((a, b) => a.y - b.y || a.x - b.x);
+  const fileiras = [];
+  let f = null;
+  for (const t of itens){
+    if (f && Math.abs(t.y - f.y) <= 0.45 * Math.max(t.h, f.h)){ f.it.push(t); if (t.h > f.h){ f.h = t.h; f.y = t.y; } }
+    else fileiras.push(f = {y: t.y, h: t.h, it: [t]});
+  }
+  const segs = [];
+  for (const fi of fileiras){
+    fi.it.sort((a, b) => a.x - b.x);
+    let s = null;
+    for (const t of fi.it){
+      const folga = s ? t.x - s.fim : 0;
+      if (s && folga <= Math.max(7, 0.95 * t.h)){
+        s.s += (folga > 0.12 * t.h && !s.s.endsWith(' ') && !t.s.startsWith(' ') ? ' ' : '') + t.s;
+        s.fim = Math.max(s.fim, t.x + t.w); s.h = Math.max(s.h, t.h);
+      } else segs.push(s = {x: t.x, y: fi.y, h: t.h, fim: t.x + t.w, s: t.s, f: t.f});
+    }
+  }
+  return {W, H, segs, calha: acharCalha(segs, W), linhas: null};
+}
+/* Calha entre duas colunas de texto: quase nada a atravessa e os dois lados têm largura parecida
+   (uma margem com notas ou figuras não conta como coluna). */
+function acharCalha(segs, W){
+  if (segs.length < 16) return null;
+  const letras = segs.reduce((n, s) => n + s.s.length, 0);
+  let menor = Infinity, xs = [];
+  for (let x = W * 0.38; x <= W * 0.62; x += 2){
+    let cruza = 0, esq = 0, dir = 0;
+    for (const s of segs){ if (s.x < x - 2 && s.fim > x + 2) cruza += s.s.length; else if (s.fim <= x + 2) esq++; else dir++; }
+    if (esq < 8 || dir < 8 || cruza > letras * 0.1) continue;
+    if (cruza < menor){ menor = cruza; xs = [x]; } else if (cruza === menor) xs.push(x);
+  }
+  if (!xs.length) return null;
+  const c = xs[Math.floor(xs.length / 2)];
+  const a = c - percentil(segs.filter(s => s.fim <= c + 2).map(s => s.x), 0.1), b = percentil(segs.filter(s => s.x >= c - 2).map(s => s.fim), 0.9) - c;
+  return Math.min(a, b) >= 0.62 * Math.max(a, b) && Math.min(a, b) >= 0.24 * W ? c : null;
+}
+/* Junta os pedaços em linhas de leitura: coluna da esquerda inteira, depois a da direita. */
+function montarLinhas(segs, calha){
+  const m = new Map();
+  for (const s of segs){
+    const c = calha && s.x >= calha - 2 ? 1 : 0, k = c + '|' + s.y;
+    if (!m.has(k)) m.set(k, {c, y: s.y, h: 0, segs: []});
+    const l = m.get(k); l.segs.push(s); l.h = Math.max(l.h, s.h);
+  }
+  const ls = Array.from(m.values()).sort((a, b) => a.c - b.c || a.y - b.y);
+  let ant = null;
+  for (const l of ls){
+    l.x = l.segs[0].x; l.fim = l.segs[l.segs.length - 1].fim; l.f = l.segs[0].f;
+    l.s = l.segs.map(s => s.s.trim()).join(' ');
+    l.folga = ant && ant.c === l.c ? l.y - ant.y : 99;
+    ant = l;
+  }
+  return ls;
+}
+
+/* ---------- índice automático do livro ---------- */
+const VERSAO_INDICE = 4;
+const RE_EX = /^(problemas?[\s\-–]*exemplo|exemplo(?:\s+(?:resolvido|trabalhado|ilustrativo|pr[áa]tico))?|exerc[íi]cio\s+resolvido|problema\s+resolvido|worked\s+example|(?:sample|solved)\s+(?:problem|exercise)|example|ilustra[çc][ãa]o)(?![a-zà-ú])\s*(?:n[.ºo°]*\s*)?((?:\d{1,3}|[A-Z](?=\s?[.\-–—]\s?\d))(?:\s?[.\-–—]\s?\d{1,3}){0,2}[A-Za-z]?(?![A-Za-zà-ú]))?\s*[.:\-–—)|]*\s*(.*)$/i;
+const RE_SOL = /^(solu[çc][ãa]o|resolu[çc][ãa]o|solution|resposta|id[ée]ias?[\s-]*chaves?|key ideas?)(?![a-zà-ú])/i;
+const RE_FIM = /^(problemas? pr[áa]ticos?|practice (problem|exercise)|exerc[íi]cios? (propostos?|de fixa[çc][ãa]o|de aprendizagem|pr[áa]ticos?|de acompanhamento)|para praticar|pratique|teste (seu|sua|r[áa]pido|a sua)|autoteste|self[- ]?test|check your|verifique (seu|sua)|quick check|agora tente|agora [ée] sua vez|skill assessment|exerc[íi]cio de avalia[çc][ãa]o)(?![a-zà-ú])/i;
+const RE_CAP = /^\s*(?:(cap[íi]tulo|cap\.?|chapter|ch\.?|unidade|m[óo]dulo)\s*)?(\d{1,2}|[IVXL]{1,6}(?=[\s.:–—\-]))(?!\s?[.\-–]?\d)\s*[.:\-–—)|]*\s*(.*)$/i;
+const RE_SEC = /^\s*(?:(?:se[çc][ãa]o|section|§)\s*)?(\d{1,2}|[A-H])\s?[.\-–]\s?(\d{1,2})(?!\s?[.\-–]?\d)\s*[.:\-–—)|]*\s*(.*)$/i;
+const RE_DENTRO = /^(an[áa]lise|discuss|hip[óo]tese|suposi|propriedade|coment|verifica|passo|step|etapa|solu|resolu|c[áa]lcul|dados|objetiv|estrat[ée]g|avalia|resposta|nota|observa|conclus|figura|fig\.|figure|tabela|table|parte|item|lembre|aten[çc]|dica|assum|analysis|discussion|comment|given|find|plan|check|schematic|esquema|determinar?|enunciado)/i;
+const TIPOS_REV = [
+  ['resumo', /^(resumo( e revis[ãa]o)?( do cap[íi]tulo)?( \d+)?( e .{3,40})?|revis[ãa]o( e resumo)?( do cap[íi]tulo)?( \d+)?|em resumo|recapitula[çc][ãa]o|pontos( principais| importantes| chave)|(chapter |key )?(summary|review)( and .{3,40})?|chapter \d+ (summary|review)|key (ideas|points|equations|concepts|terms)( and .{3,30})?|equa[çc][õo]es[ -]chave|f[óo]rmulas importantes|termos (chave|importantes|e conceitos importantes)|(resumo|revis[ãa]o) dos? .{4,30})$/i],
+  ['conceitos', /^(concept (check|questions)|verifica[çc][ãa]o (de|dos) conceitos|quest[õo]es( conceituais| de revis[ãa]o| te[óo]ricas| para (discuss[ãa]o|revis[ãa]o))?|perguntas( de revis[ãa]o| conceituais)?|review questions|true.false quiz|testes? conceitua(l|is)|verdadeiro ou falso)$/i],
+  ['problemas', /^(problemas( propostos| suplementares| de revis[ãa]o| selecionados| do cap[íi]tulo)?|exerc[íi]cios( propostos| de revis[ãa]o| selecionados| adicionais| do cap[íi]tulo| de fixa[çc][ãa]o)?|(review |end of chapter |supplementary )?(problems|exercises)|problems plus)$/i],
+];
+function tipoRevisao(s){
+  const t = semSimbolo(colarLetras(s.trim())).replace(/^\d{1,2}([.\-–]\d{1,2})?[\s.:\-–—]+/, '').replace(/[\s.:]+$/, '').replace(/[-–]/g, ' ');
+  if (t.length < 5 || t.length > 70) return null;
+  for (const [tipo, re] of TIPOS_REV) if (re.test(t)) return tipo;
+  return null;
+}
+const ROM = {I: 1, V: 5, X: 10, L: 50};
+function numCap(s){
+  if (/^\d+$/.test(s)) return Number(s);
+  let n = 0; const u = s.toUpperCase();
+  for (let i = 0; i < u.length; i++) n += ROM[u[i]] < (ROM[u[i + 1]] || 0) ? -ROM[u[i]] : ROM[u[i]];
+  return n;
+}
+const depois = (a, b) => a.p - b.p || (a.c || 0) - (b.c || 0) || (a.y || 0) - (b.y || 0);  // ordem de leitura
+/* aceita versaletes mal convertidos, como "eXeMPLO" */
+const maiuscula = s => (s.match(/[A-ZÀ-Ú]/g) || []).length >= Math.max(2, 0.4 * (s.match(/[A-Za-zÀ-ú]/g) || []).length);
+const tituloLimpo = s => { const t = s.replace(/^[^A-Za-zÀ-ú0-9(]+/, '').replace(/\s+/g, ' ').trim(); return t.charAt(0).toUpperCase() + t.slice(1); };
+/* Maior sequência crescente (1, 2, 3…; um volume 2 pode começar no 9), com saltos pequenos. */
+function sequencia(lista, salto){
+  const melhor = lista.map(() => 1), antes = lista.map(() => -1);
+  let fim = -1;
+  for (let i = 0; i < lista.length; i++){
+    for (let j = Math.max(0, i - 400); j < i; j++){
+      const d = lista[i].n - lista[j].n;
+      if (d > 0 && d <= salto && melhor[j] + 1 > melhor[i]){ melhor[i] = melhor[j] + 1; antes[i] = j; }
+    }
+    if (fim < 0 || melhor[i] > melhor[fim]) fim = i;
+  }
+  const r = [];
+  for (let i = fim; i >= 0; i = antes[i]) r.unshift(lista[i]);
+  return r;
+}
+
+async function lerSumario(doc){
+  const raiz = await doc.getOutline(); if (!raiz) return [];
+  const r = [], memo = new Map();
+  async function pagina(dest){
+    try {
+      const d = typeof dest === 'string' ? await doc.getDestination(dest) : dest;
+      if (!Array.isArray(d) || d[0] == null) return null;
+      if (typeof d[0] === 'number') return d[0] + 1;
+      const k = d[0].num + '-' + d[0].gen;
+      if (!memo.has(k)) memo.set(k, doc.getPageIndex(d[0]).then(i => i + 1));
+      return await memo.get(k);
+    } catch (e) { return null; }
+  }
+  async function desce(lista, nivel){
+    const ps = await Promise.all(lista.map(x => pagina(x.dest)));
+    for (let i = 0; i < lista.length; i++){
+      const t = (lista[i].title || '').replace(/[\u0000-\u001f\u00ad]+/g, ' ').replace(/\s+/g, ' ').trim();
+      if (ps[i] && t) r.push({nivel, t, p: ps[i]});
+      if (lista[i].items && lista[i].items.length && nivel < 4) await desce(lista[i].items, nivel + 1);
+    }
+  }
+  await desce(raiz, 1);
+  return r;
+}
+const FORA_DO_MIOLO = /^(capa|contracapa|front cover|back cover|cover|folha de rosto|title page|copyright|sum[áa]rio|[íi]ndice|index|contents|table of contents|pref[áa]cio|preface|agradecimentos|dedicat[óo]ria|refer[êe]ncias|bibliogra|ap[êe]ndice|appendi|anexo|respostas|answers|gloss[áa]rio|cr[ée]ditos|sobre o|about the|to the |ao (estudante|aluno|leitor|professor)|nota|material suplementar|encarte|orelha|lista de)/i;
+function capitulosDoSumario(sum, total){
+  if (sum.length < 3) return [];
+  const niveis = {};
+  for (const x of sum){
+    const m = RE_CAP.exec(x.t);
+    if (m && !RE_SEC.test(x.t) && (m[1] || (/^\d/.test(m[2]) && m[3] && !FORA_DO_MIOLO.test(m[3])))) (niveis[x.nivel] = niveis[x.nivel] || []).push({x, n: numCap(m[2]), t: m[3]});
+  }
+  let caps = [];
+  for (const nv of [1, 2, 3, 4]) if (niveis[nv] && niveis[nv].length >= 3){
+    caps = sequencia(niveis[nv], 6).map(c => ({n: String(c.n), t: c.t || c.x.t, p: c.x.p, nivel: nv}));
+    if (caps.length >= 3) break;
+    caps = [];
+  }
+  if (!caps.length) for (const nv of [1, 2]){  // capítulos sem número
+    const l = sum.filter(x => x.nivel === nv && !FORA_DO_MIOLO.test(x.t));
+    if (l.length >= 4 && l.length <= 60 && (l[l.length - 1].p - l[0].p) / l.length >= 5){ caps = l.map(x => ({n: '', t: x.t, p: x.p, nivel: nv})); break; }
+  }
+  if (!caps.length) return [];
+  const nv = caps[0].nivel;
+  caps.forEach((c, i) => {
+    const prox = caps[i + 1] ? caps[i + 1].p : null;
+    const irmao = sum.find(x => x.nivel <= nv && x.p > c.p && !(prox && x.p >= prox));
+    c.fim = prox ? prox - 1 : irmao ? irmao.p - 1 : total;
+    c.secs = []; c.revs = [];
+    const vistos = new Set();
+    for (const x of sum){
+      if (x.nivel <= nv || x.p < c.p || x.p > c.fim) continue;
+      const m = RE_SEC.exec(x.t), tipo = tipoRevisao(x.t);
+      if (tipo) c.revs.push({tipo, t: x.t, p: x.p, c: 0, y: 0, nv: x.nivel});
+      else if (m && (!c.n || m[1] === c.n) && !vistos.has(m[1] + '.' + m[2])){ vistos.add(m[1] + '.' + m[2]); c.secs.push({n: m[1] + '.' + m[2], t: m[3] || x.t, p: x.p, c: 0, y: 0}); }
+      else if (!m && x.nivel === nv + 1 && !FORA_DO_MIOLO.test(x.t)) c.secs.push({n: '', t: x.t, p: x.p, c: 0, y: 0});
+    }
+    delete c.nivel;
+  });
+  return caps;
+}
+/* Sem sumário no PDF: lê o sumário impresso nas primeiras páginas e acha a diferença entre a página do livro e a do PDF. */
+function capitulosDoImpresso(toc, cabecas, total){
+  const secs = [], caps = [];
+  for (const l of toc){
+    const m = /^(.*?\D)[\s.·…_]*\s(\d{1,4})$/.exec(l.s); if (!m) continue;
+    const pg = Number(m[2]), corpo = m[1].replace(/[\s.·…_]+$/, '');
+    const s = RE_SEC.exec(corpo), c = s ? null : RE_CAP.exec(corpo);
+    if (s && s[3].length > 2) secs.push({n: s[1] + '.' + s[2], t: s[3], pg, p0: l.p});
+    else if (c && /^\d/.test(c[2]) && c[3].length > 2) caps.push({n: String(numCap(c[2])), t: c[3], pg});
+  }
+  if (secs.length < 6) return [];
+  const ultToc = Math.max(...secs.map(s => s.p0)), votos = new Map();
+  for (const s of secs) for (const h of cabecas) if (h.n === s.n && h.p > ultToc && norm(h.t).slice(0, 12) === norm(s.t).slice(0, 12)){ const d = h.p - s.pg; votos.set(d, (votos.get(d) || 0) + 1); }
+  let dif = null, q = 2;
+  for (const [d, v] of votos) if (v > q){ dif = d; q = v; }
+  if (dif == null) return [];
+  const m = new Map();
+  for (const s of secs){
+    const p = s.pg + dif, n = s.n.split('.')[0]; if (p < 1 || p > total) continue;
+    if (!m.has(n)){ const c = caps.find(x => x.n === n); m.set(n, {n, t: c ? c.t : 'Capítulo ' + n, p: c && c.pg + dif <= p && c.pg + dif > p - 25 ? c.pg + dif : p, secs: [], revs: []}); }
+    const k = m.get(n); if (!k.secs.some(x => x.n === s.n) && !tipoRevisao(s.t)) k.secs.push({n: s.n, t: s.t, p, c: 0, y: 0});
+  }
+  return Array.from(m.values()).filter(c => /^\d/.test(c.n));
+}
+/* Último recurso: títulos "Capítulo N" no texto ou, sem eles, a numeração dos exemplos. */
+function capitulosDoTexto(cabCap, exs, paginas){
+  const porPag = {};
+  for (const h of cabCap) (porPag[h.p] = porPag[h.p] || new Set()).add(h.n);
+  let caps = sequencia(cabCap.filter(h => porPag[h.p].size < 3).sort(depois), 3).map(h => ({n: String(h.n), t: h.t || paginas[h.p] || 'Capítulo ' + h.n, p: h.p, secs: [], revs: []}));
+  if (caps.length < 3){
+    const l = exs.map(e => ({n: Number((/^(\d{1,2})[.\-]/.exec(e.n) || [])[1]), p: e.p})).filter(x => x.n);
+    caps = sequencia(l, 3).map(x => ({n: String(x.n), t: 'Capítulo ' + x.n, p: x.p, secs: [], revs: []}));
+  }
+  return caps.length >= 2 ? caps : [];
+}
+function fecharCapitulos(caps, total){
+  caps.sort((a, b) => a.p - b.p);
+  caps.forEach((c, i) => { const lim = caps[i + 1] ? Math.max(c.p, caps[i + 1].p - 1) : total; c.fim = c.fim && c.fim <= lim ? c.fim : lim; });
+  return caps;
+}
+/* Títulos de seção no texto: o estilo (tamanho) cujos números seguem em ordem e não se amontoam na página, como fazem os problemas. */
+function secoesDoTexto(cand){
+  const grupos = new Map();
+  for (const x of cand){ const k = Math.round(x.h * 2) / 2; (grupos.get(k) || grupos.set(k, []).get(k)).push(x); }
+  let melhor = [], nota = 0;
+  for (const [h, l] of grupos){
+    const pags = new Set(l.map(x => x.p)).size; if (l.length / pags > 1.8) continue;
+    const porCap = new Map();
+    for (const x of l.sort(depois)){ const [c, n] = x.n.split('.'); (porCap.get(c) || porCap.set(c, []).get(c)).push({n: Number(n), x}); }
+    const ok = [];
+    for (const v of porCap.values()){ const s = sequencia(v, 2); if (s[0].n <= 2 && s.length >= 2) ok.push(...s.map(y => y.x)); }
+    const pts = ok.length * h * h;
+    if (ok.length >= 4 && pts > nota){ nota = pts; melhor = ok; }
+  }
+  return melhor;
+}
+
+const indexando = new Map();  // arquivo -> {p, total, ctl}
+async function indexarLivro(id){
+  if (indexando.has(id)) return indexando.get(id).fim;
+  const st = {p: 0, total: 0, ctl: new AbortController()};
+  indexando.set(id, st);
+  st.fim = fazerIndice(id, st).finally(() => { indexando.delete(id); document.dispatchEvent(new CustomEvent('indice', {detail: {id, fim: true}})); });
+  return st.fim;
+}
+async function fazerIndice(id, st){
+  const doc = await abrirLivro(id), total = st.total = doc.numPages;
+  const sum = await lerSumario(doc).catch(() => []);
+  const textos = new Array(total + 1).fill(''), maior = {}, tamanhos = new Map();
+  const cEx = [], cSol = [], cSec = [], cCap = [], cRev = [], cFim = [], cTit = [], toc = [];
+  let comTexto = 0, duas = 0;
+  const limToc = Math.min(45, Math.round(total * 0.1) + 8), LOTE = 6;
+  const vistas = [];
+  for (let p = 1; p <= total; p += LOTE){
+    if (st.ctl.signal.aborted) throw new Error('cancelado');
+    const lote = [];
+    for (let q = p; q < p + LOTE && q <= total; q++) lote.push(doc.getPage(q).then(async pg => { const a = await lerPagina(pg); pg.cleanup(); a.p = q; return a; }));
+    for (const a of await Promise.all(lote)){ if (a.segs.length > 3) comTexto++; if (a.calha) duas++; vistas.push(a); }
+    st.p = Math.min(total, p + LOTE - 1);
+    document.dispatchEvent(new CustomEvent('indice', {detail: {id, p: st.p, total}}));
+    // processa com atraso, para decidir as colunas pela maioria das páginas
+    if (p > total * 0.2 || p + LOTE > total) while (vistas.length) processar(vistas.shift());
+    await pausa();
+  }
+  function processar(a){
+    const p = a.p, linhas = montarLinhas(a.segs, duas >= comTexto * 0.2 ? a.calha : null);
+    textos[p] = linhas.map(l => l.s).join('\n');
+    const fontes = new Map(); let gd = null;
+    for (const l of linhas){
+      fontes.set(l.f, (fontes.get(l.f) || 0) + l.s.length);
+      const t = Math.round(l.h * 2) / 2; tamanhos.set(t, (tamanhos.get(t) || 0) + l.s.length);
+      if ((!gd || l.h > gd.h) && l.s.length > 3 && !/^\d+$/.test(l.s)) gd = l;
+    }
+    maior[p] = gd ? gd.s : '';
+    const fonte = Array.from(fontes).sort((x, y) => y[1] - x[1]).map(x => x[0])[0];  // fonte do corpo nesta página
+    linhas.forEach((l, i) => {
+      const base = {p, c: l.c, h: l.h, dif: l.f !== fonte, folga: l.folga, y: Math.max(0, (l.y - l.h * 1.05) / a.H), x: l.x / a.W};
+      for (let j = 0; j < l.segs.length; j++){
+        const sg = l.segs[j], s = semSimbolo(colarLetras((j ? l.segs.slice(j).map(z => z.s.trim()).join(' ') : l.s).trim()));
+        const b = j ? Object.assign({}, base, {dif: sg.f !== fonte, h: sg.h, x: sg.x / a.W}) : base;
+        const m = RE_EX.exec(s);
+        if (m){
+          let prox = '';
+          for (const z of linhas.slice(i + 1, i + 4)) if (z.c === l.c && !RE_SOL.test(z.s) && z.s.length > 12){ prox = z.s; break; }
+          cEx.push(Object.assign({rot: m[1], n: (m[2] || '').replace(/\s+/g, '').replace(/[–—]/g, '-'), resto: m[3], prox}, b)); break;
+        }
+        if (RE_SOL.test(s)){ cSol.push(Object.assign({s}, b)); break; }
+        if (RE_FIM.test(s)){ cFim.push(Object.assign({s}, b)); break; }
+      }
+      if (l.s.length < 120){
+        const s = semSimbolo(l.s), so = RE_SEC.exec(semSimbolo(l.segs[0].s));  // o que está ao lado, na margem, não entra no título
+        const ms = so && /[A-Za-zÀ-ú]{3}/.test(so[3]) ? so : RE_SEC.exec(semSimbolo(l.segs.slice(0, 2).map(z => z.s.trim()).join(' ')));
+        if (ms && /[A-Za-zÀ-ú]{3}/.test(ms[3])) cSec.push(Object.assign({n: ms[1] + '.' + ms[2], t: tituloLimpo(ms[3])}, base));
+        const mc = /^(cap[íi]tulo|chapter)\s+(\d{1,2}|[ivxl]{1,6})\b[\s.:\-–—|]*(.*)$/i.exec(colarLetras(s));
+        if (mc) cCap.push(Object.assign({n: numCap(mc[2]), t: mc[3].replace(/\s+\d{1,4}$/, '')}, base));
+        const tipo = tipoRevisao(l.s);
+        if (tipo) cRev.push(Object.assign({tipo, s: l.s}, base));
+        const w = l.segs[0].s.trim();
+        if (w.length > 5 && w.length < 90 && /^[A-ZÀ-Ú0-9]/.test(w) && !/[.,;=]$/.test(w) && w.replace(/[^A-Za-zÀ-ú ]/g, '').length > w.length * 0.75 && !RE_DENTRO.test(w)) cTit.push(Object.assign({s: w}, base));
+      }
+      if (p <= limToc && /\s\d{1,4}$/.test(l.s)) toc.push({p, s: l.s});
+    });
+    a.segs = null;
+  }
+
+  let corpo = 10, q = 0, letras = 0;  // tamanho do corpo do texto
+  for (const [h, v] of tamanhos){ letras += v; if (v > q){ q = v; corpo = h; } }
+  const titulo = x => (x.h > corpo * 1.08 ? 2 : 0) + (x.dif ? 1 : 0) + (x.folga > corpo * 1.8 ? 1 : 0);
+
+  let caps = capitulosDoSumario(sum, total), origem = 'sumario';
+  if (!caps.length){ caps = capitulosDoImpresso(toc, cSec.filter(x => titulo(x) >= 1), total); origem = 'impresso'; }
+  const inicio = caps.length ? Math.min(...caps.map(c => c.p)) : 1;
+
+  // exemplos: separa o título do exemplo de uma citação no meio do texto
+  const nota = x => {
+    let n = 0;
+    if (maiuscula(x.rot)) n += 3;
+    if (x.dif) n += 2;
+    if (Math.abs(x.h - corpo) > corpo * 0.06) n += 1;
+    if (x.folga > corpo * 1.8) n += 1; else if (x.folga < corpo * 1.35) n -= 1;
+    if (!x.resto) n += 1;
+    else if (/^\(?(cont|continua)/i.test(x.resto)) n -= 9;
+    else if (/^[a-zà-ú(,;)\]]/.test(x.resto)) n -= 4;
+    if (!x.n && !maiuscula(x.rot)) n -= 2;
+    return n;
+  };
+  let exs = cEx.filter(x => x.p >= inicio && (x.nota = nota(x)) >= 3).sort(depois);
+  // numeração dominante no livro: 3.1, só o número, ou nenhum
+  const forma = x => !x.n ? 'nada' : /^[A-Z\d]+[.\-]\d/i.test(x.n) ? 'composto' : 'simples', formas = {nada: 0, composto: 0, simples: 0};
+  exs.forEach(x => formas[forma(x)]++);
+  for (const k of ['composto', 'simples']) if (formas[k] >= exs.length * 0.6) exs = exs.filter(x => forma(x) === k);
+
+  if (!caps.length){ caps = capitulosDoTexto(cCap.filter(x => x.y < 0.5 || titulo(x) >= 2), exs, maior); origem = caps.length ? 'texto' : 'nenhum'; }
+  fecharCapitulos(caps, total);
+  const capDe = p => { for (let i = caps.length - 1; i >= 0; i--) if (p >= caps[i].p) return p <= caps[i].fim ? i : -1; return -1; };
+
+  // seções: posição na página e as que o sumário não traz; cabeçalho corrido (repetido no alto das páginas) não conta
+  const noAlto = {};
+  for (const x of cSec) if (x.y < 0.075) (noAlto[x.n] = noAlto[x.n] || new Set()).add(x.p);
+  const cabSec = cSec.filter(x => (x.y >= 0.075 || noAlto[x.n].size < 2) && !tipoRevisao(x.t)), doTexto = secoesDoTexto(cabSec.filter(x => titulo(x) >= 1));
+  for (const [i, c] of caps.entries()){
+    for (const s of c.secs) if (s.n){ const h = cabSec.filter(x => x.n === s.n && x.p === s.p && (x.y >= 0.075 || titulo(x) >= 2)).sort((a, b) => b.h - a.h)[0]; if (h){ s.c = h.c; s.y = h.y; } }
+    if (!c.secs.length && c.n) for (const h of doTexto) if (h.n.split('.')[0] === c.n && capDe(h.p) === i && !c.secs.some(x => x.n === h.n)) c.secs.push({n: h.n, t: h.t, p: h.p, c: h.c, y: h.y});
+    c.secs.sort(depois);
+  }
+  // revisões, resumos e listas de problemas
+  for (const r of cRev) if (titulo(r) >= 1 || maiuscula(r.s)){
+    const c = caps[capDe(r.p)]; if (!c || r.y < 0.06) continue;
+    const igual = c.revs.find(x => x.tipo === r.tipo && Math.abs(x.p - r.p) <= 1);
+    if (igual){ if (!igual.y){ igual.p = r.p; igual.c = r.c; igual.y = r.y; } }
+    else c.revs.push({tipo: r.tipo, t: semSimbolo(r.s), p: r.p, c: r.c, y: r.y});
+  }
+  for (const c of caps){  // o que vem antes da última seção é exercício ou revisão da própria seção
+    c.revs.sort(depois);
+    const ult = c.secs[c.secs.length - 1];
+    if (!ult) continue;
+    const res = c.revs.filter(r => r.tipo === 'resumo' && depois(r, ult) > 0)[0] || null;
+    const noFim = r => r.nv ? true : depois(r, ult) > 0 && (r.tipo === 'resumo' ? r === res : res ? depois(r, res) > 0 : true);
+    const daSecao = c.revs.filter(r => !noFim(r));
+    for (const r of daSecao) if (r.tipo !== 'resumo'){ const s = c.secs.filter(x => depois(x, r) <= 0).pop(); if (s) (s.revs = s.revs || []).push({tipo: r.tipo, t: r.t, p: r.p, c: r.c, y: r.y}); }
+    if (daSecao.length < c.revs.length) c.revs = c.revs.filter(noFim);
+    c.revs.forEach(r => { delete r.nv; });
+  }
+
+  // identidade de cada exemplo: 3.1, ou seção + número quando a contagem recomeça
+  const secDe = x => { const c = caps[capDe(x.p)]; if (!c) return null; let r = null; for (const s of c.secs) if (depois(s, x) <= 0) r = s; return r; };
+  const porChave = new Map();
+  for (const x of exs){
+    const i = capDe(x.p), s = secDe(x), composto = forma(x) === 'composto';
+    x.cap = i; x.sec = s ? s.n : '';
+    let k = composto ? x.n : (s && s.n ? s.n : caps[i] && caps[i].n ? caps[i].n : 'p' + x.p) + '_' + (x.n || 'p' + x.p);
+    const a = porChave.get(k);
+    if (a && !composto && x.p - a.p > 1 && x.nota >= 4) k += '_p' + x.p;
+    if (!porChave.has(k) || x.nota > porChave.get(k).nota) porChave.set(k, Object.assign(x, {k: k.replace(/[^A-Za-z0-9_-]+/g, '-')}));
+  }
+  exs = Array.from(porChave.values()).sort(depois);
+
+  // fim de cada exemplo: o próximo título, exercício proposto, seção ou revisão; a solução fica entre os dois
+  const grandes = Array.from(tamanhos).filter(([h]) => h > corpo * 1.08).reduce((n, [, v]) => n + v, 0);
+  const subtitulos = grandes < letras * 0.12 ? cTit.filter(x => x.h > corpo * 1.08 && x.h < corpo * 2.6 && x.y > 0.075 && x.folga > corpo * 1.5) : [];
+  const marcos = [...exs, ...cFim.filter(x => x.dif || maiuscula(x.s.slice(0, 9))), ...subtitulos, ...caps.flatMap(c => [{p: c.p, c: 0, y: 0}, ...c.secs.filter(s => s.y), ...c.secs.flatMap(s => s.revs || []), ...c.revs.filter(r => r.y)])].sort(depois);
+  const sols = cSol.filter(x => x.dif || maiuscula(x.s.split(/[\s:.]/)[0]) || x.folga > corpo * 1.5 || /^\S+[:.]?$/.test(x.s) || /^\S+:/.test(x.s)).sort(depois);
+  let im = 0, is = 0;
+  exs = exs.map(x => {
+    while (im < marcos.length && depois(marcos[im], x) <= 0.0001) im++;
+    const fim = marcos.slice(im).find(m => m.p > x.p || m.c !== x.c || m.y - x.y > 0.012) || null;
+    while (is < sols.length && depois(sols[is], x) <= 0) is++;
+    const z = sols[is], s = z && z.p - x.p <= 2 && (!fim || depois(z, fim) < 0) ? z : null;
+    const texto = ((x.resto && !RE_SOL.test(x.resto) ? x.resto + ' ' : '') + x.prox).replace(/[\ue000-\uf8ff]/g, '').replace(/\s+/g, ' ').trim();
+    return {k: x.k, n: x.n, t: texto.slice(0, 150), p: x.p, c: x.c, y: x.y, x: x.x, cap: x.cap, sec: x.sec,
+      s: s ? {p: s.p, c: s.c, y: s.y} : null, f: fim && fim.p - x.p <= 4 ? {p: fim.p, c: fim.c, y: fim.y} : null};
+  });
+  const ix = {id, v: VERSAO_INDICE, total, texto: comTexto / total, duas: duas >= comTexto * 0.2, origem, caps, exs, em: Date.now()};
+  await noBanco('textos', 'readwrite', s => s.put({id, paginas: textos}));
+  await noBanco('indices', 'readwrite', s => s.put(ix));
+  Indices.set(id, ix); limparIndice(id);
+  return ix;
+}
+async function textoPaginas(id, ini, fim, max){
+  const r = await noBanco('textos', 'readonly', s => s.get(id)); if (!r) return '';
+  let t = '';
+  for (let p = ini; p <= fim && p < r.paginas.length; p++){ t += '\n[p. ' + p + ']\n' + r.paginas[p]; if (max && t.length > max) return t.slice(0, max); }
+  return t;
+}
+
+/* Índice usado pelas telas: o automático mais as marcas feitas à mão. */
+const juntos = new Map();
+function limparIndice(id){ juntos.delete(id); }
+function indiceDe(id){
+  if (!id) return null;
+  if (juntos.has(id)) return juntos.get(id);
+  const a = Indices.get(id), m = E.marcas[id];
+  if (!a && !m) return null;
+  const ix = a ? clone(a) : {id, total: (m && m.total) || 9999, texto: 0, origem: 'marcas', caps: [], exs: []};
+  if (m){
+    for (const c of m.caps || []){
+      const igual = ix.caps.find(x => c.n && x.n === c.n);
+      if (igual){ Object.assign(igual, {p: c.p, t: c.t || igual.t}); delete igual.fim; }
+      else ix.caps.push({n: c.n || '', t: c.t || 'Capítulo ' + (c.n || ''), p: c.p, secs: [], revs: []});
+    }
+    fecharCapitulos(ix.caps, ix.total);
+    const capDe = p => { let r = -1; ix.caps.forEach((c, i) => { if (p >= c.p && p <= c.fim) r = i; }); return r; };
+    for (const e of ix.exs) e.cap = capDe(e.p);
+    for (const e of m.exs || []) ix.exs.push({k: e.k, n: e.n, t: e.t || '', p: e.p, c: 0, y: e.y || 0, cap: capDe(e.p), sec: '', s: e.s || null, f: null, manual: true});
+    for (const r of m.revs || []){ const c = ix.caps[capDe(r.p)]; if (c) c.revs.push({tipo: r.tipo, t: r.t || '', p: r.p, c: 0, y: 0, manual: true}); }
+    ix.exs.sort(depois); ix.caps.forEach(c => c.revs.sort(depois));
+    const marcos = ix.exs.concat(ix.caps.map(c => ({p: c.p, c: 0, y: 0})));
+    for (const e of ix.exs) if (e.manual){ const f = marcos.filter(z => depois(z, e) > 0).sort(depois)[0]; e.f = f && f.p - e.p <= 4 ? {p: f.p, c: f.c, y: f.y} : null; }
+  }
+  juntos.set(id, ix);
+  return ix;
+}
+const rotuloEx = e => 'Exemplo ' + (e.n || 'da página ' + e.p);
+const capKey = (c, i) => 'c' + (c.n || 'x' + i);
+const nomeCap = c => (c.n ? c.n + '. ' : '') + c.t;
+
+/* ---------- desenho das páginas ---------- */
+async function pintarPagina(doc, p, largura){
+  const page = await doc.getPage(p), v = page.getViewport({scale: 1}), dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const vp = page.getViewport({scale: Math.min(largura * dpr, 2600) / v.width});
+  const cv = el('canvas'); cv.width = Math.floor(vp.width); cv.height = Math.floor(vp.height);
+  await page.render({canvasContext: cv.getContext('2d', {alpha: false}), viewport: vp}).promise;
+  return cv;
+}
+/* Onde o texto começa e termina na página, sem o cabeçalho e o rodapé: a linha que traz o número impresso, próximo do número no PDF. */
+function miolo(a, p){
+  const num = l => { const w = l.s.trim().split(/\s+/); return [w[0], w[w.length - 1]].some(x => /^\d{1,4}$/.test(x) && p - x >= 0 && p - x < 60); };
+  let topo = 0.035, base = 0.965;
+  for (const l of a.linhas) if (num(l)){ const y = l.y / a.H; if (y < 0.1) topo = Math.max(topo, y + 0.008); else if (y > 0.9) base = Math.min(base, (l.y - l.h * 1.3) / a.H); }
+  return [topo, base];
+}
+/* Pedaços da página que formam um exemplo, na ordem de leitura, com a posição da solução. */
+async function trechosDoExemplo(id, e, extra){
+  const doc = await abrirLivro(id), ix = Indices.get(id), r = [];
+  const ult = Math.min(doc.numPages, e.f ? e.f.p : Math.max(e.s ? e.s.p : e.p, e.p) + (extra || 0));
+  for (let p = e.p; p <= ult; p++){
+    const a = await analisar(id, doc, p), calha = ix && ix.duas ? a.calha : null;
+    a.linhas = montarLinhas(a.segs, calha);
+    const xs = a.linhas.filter(l => l.s.length > 2), [topo, base] = miolo(a, p);
+    const minX = xs.length ? Math.max(0, Math.min(...xs.map(l => l.x)) / a.W - 0.025) : 0, maxX = xs.length ? Math.min(1, Math.max(...xs.map(l => l.fim)) / a.W + 0.025) : 1;
+    const cols = calha ? [[minX, calha / a.W], [calha / a.W, maxX]] : [[minX, maxX]];
+    cols.forEach(([x0, x1], c) => {
+      const col = a.linhas.filter(l => !calha || l.c === c);
+      /* Corte acima de um título. Símbolos altos na linha do título aumentam a medida dela; o corte não pode invadir a linha de cima. */
+      const corte = y => { const i = col.findIndex(l => Math.abs((l.y - l.h * 1.05) / a.H - y) < 0.0015); return i > 0 ? Math.max(y - 0.004, Math.min(col[i - 1].y / a.H + 0.004, col[i].y / a.H - 0.0105)) : y - 0.004; };
+      if (p === e.p && c < (calha ? e.c : 0)) return;
+      if (e.f && p === e.f.p && c > (calha ? e.f.c : 0)) return;
+      let y0 = p === e.p && c === (calha ? e.c : 0) ? Math.max(0, e.y - 0.008) : topo;
+      let y1 = e.f && p === e.f.p && c === (calha ? e.f.c : 0) ? corte(e.f.y) : base;
+      const dentro = col.filter(l => l.y / a.H >= y0 && l.y / a.H <= y1);
+      if (y1 - y0 < 0.012 || (a.linhas.length && !dentro.length && !(p === e.p))) return;
+      if (dentro.length && !(e.f && p === e.f.p)) y1 = Math.min(y1, Math.max(...dentro.map(l => l.y)) / a.H + 0.05);
+      r.push({p, x0, x1, y0, y1, razao: a.H / a.W, linhas: dentro.map(l => l.y / a.H + 0.006).sort((m, n) => m - n),
+        sol: e.s && e.s.p === p && (calha ? e.s.c : 0) === c && e.s.y >= y0 && e.s.y <= y1 ? Math.max(y0, corte(e.s.y)) : null});
+    });
+  }
+  return {partes: r, ult, total: doc.numPages};
+}
+
+/* ---------- leitor ---------- */
+const posDe = id => lsLer('pos:' + id, null) || {};
+/* Pedaço da linha em volta do termo, sem cortar palavra. */
+function recorte(l, i){
+  let a = i > 60 ? l.indexOf(' ', i - 50) + 1 : 0; if (a > i) a = i;
+  let b = l.length - a > 120 ? l.lastIndexOf(' ', a + 120) : l.length; if (b <= i) b = a + 120;
+  return (a ? '… ' : '') + l.slice(a, b) + (b < l.length ? ' …' : '');
+}
+async function buscarNoLivro(id, termo){
+  const r = await noBanco('textos', 'readonly', s => s.get(id)), t = norm(termo); if (!r || t.length < 2) return [];
+  const achados = [];
+  for (let p = 1; p < r.paginas.length && achados.length < 80; p++){
+    const linhas = r.paginas[p].split('\n'), i = linhas.findIndex(l => norm(l).includes(t));
+    if (i >= 0) achados.push({p, t: recorte(linhas[i], norm(linhas[i]).indexOf(t))});
+    else if (norm(r.paginas[p]).includes(t)) achados.push({p, t: '…'});
+  }
+  return achados;
+}
+function criarLeitor(alvo, id, op){
+  op = op || {};
+  const st = {p: op.p || posDe(id).p || 1, y: op.y, zoom: 1, total: 0, vez: 0, vivo: true, marcar: null};
+  const cx = el('div', {class: 'pdf-cx', tabindex: '0', 'aria-label': 'Página do livro'});
+  const camada = el('div', {class: 'pdf-pag'}); cx.append(camada);
+  const campo = el('input', {class: 'campo pag', id: 'leitor-pag', type: 'number', min: '1', inputmode: 'numeric', 'aria-label': 'Página do PDF', onchange: () => ir(Number(campo.value))});
+  const tot = el('span', {class: 'de'});
+  const bt = (ic, rot, f) => el('button', {class: 'bt ico-so', type: 'button', 'aria-label': rot, title: rot, onclick: f}, icone(ic));
+  const barra = el('div', {class: 'pdf-barra'},
+    bt('esquerda', 'Página anterior', () => ir(st.p - 1)), campo, tot, bt('direita', 'Próxima página', () => ir(st.p + 1)),
+    el('span', {class: 'vao'}),
+    bt('menos', 'Diminuir', () => zoom(-0.25)), bt('mais', 'Aumentar', () => zoom(0.25)),
+    op.semMarcas ? null : el('button', {class: 'bt', type: 'button', onclick: abrirMarca}, icone('marca'), 'Marcar'));
+  const painelMarca = el('div', {class: 'marca-form', hidden: true});
+  alvo.replaceChildren(barra, painelMarca, cx);
+  let doc = null, larg = 0;
+  abrirLivro(id).then(d => { if (!st.vivo) return; doc = d; st.total = d.numPages; tot.textContent = 'de ' + d.numPages; campo.max = d.numPages; ir(st.p, true, st.y); })
+    .catch(e => { console.warn(e); camada.replaceChildren(el('p', {class: 'nota', text: 'Não consegui abrir este PDF. Se ele tiver senha, salve uma cópia sem senha e adicione de novo.'})); });
+  async function desenhar(){
+    if (!doc || !st.vivo) return;
+    const vez = ++st.vez; larg = cx.clientWidth;
+    const w = Math.max(240, (larg - 2)) * st.zoom;
+    try {
+      const cv = await pintarPagina(doc, st.p, w);
+      if (vez !== st.vez || !st.vivo) return;
+      cv.style.width = w + 'px';
+      camada.style.width = w + 'px';
+      camada.replaceChildren(cv);
+      if (st.y != null){ cx.scrollTop = st.y * cv.offsetHeight - 16; st.y = null; }
+      if (st.marcar) guias();
+    } catch (e) { if (vez === st.vez) console.warn('página', e); }
+  }
+  /* `y`: altura na página (0 a 1) do título procurado. */
+  function ir(p, manter, y){
+    if (!doc) { st.p = p; st.y = y; return; }
+    p = Math.min(st.total, Math.max(1, Math.round(p) || st.p));
+    st.p = p; campo.value = p; st.y = y > 0.08 ? y : null;
+    if (!op.p || op.salvar) lsGravar('pos:' + id, {p, n: st.total});
+    if (!manter) cx.scrollTop = 0;
+    desenhar();
+    if (op.aoMudar) op.aoMudar(p);
+  }
+  function zoom(d){ st.zoom = Math.min(3, Math.max(0.5, st.zoom + d)); desenhar(); }
+  const obs = new ResizeObserver(() => { if (doc && Math.abs(cx.clientWidth - larg) > 6) desenhar(); });
+  obs.observe(cx);
+  cx.addEventListener('keydown', e => {
+    if (e.key === 'ArrowRight' || e.key === 'PageDown'){ e.preventDefault(); ir(st.p + 1); }
+    else if (e.key === 'ArrowLeft' || e.key === 'PageUp'){ e.preventDefault(); ir(st.p - 1); }
+  });
+  /* marcas à mão, para livros digitalizados ou quando o índice automático falha */
+  function abrirMarca(){
+    if (!painelMarca.hidden){ painelMarca.hidden = true; st.marcar = null; guias(); return; }
+    st.marcar = {tipo: 'ex', y: null, s: null};
+    const tipo = el('select', {class: 'campo', id: 'marca-tipo', onchange: () => { st.marcar.tipo = tipo.value; dica(); }},
+      el('option', {value: 'ex', text: 'Exemplo'}), el('option', {value: 'cap', text: 'Início de capítulo'}), el('option', {value: 'resumo', text: 'Resumo ou revisão do capítulo'}), el('option', {value: 'problemas', text: 'Problemas do capítulo'}));
+    const num = el('input', {class: 'campo curto', id: 'marca-num', placeholder: '3.1', 'aria-label': 'Número'}), tit = el('input', {class: 'campo', id: 'marca-tit', placeholder: 'Título ou assunto', 'aria-label': 'Título ou assunto'});
+    const txt = el('p', {class: 'nota'});
+    function dica(){ txt.textContent = st.marcar.tipo === 'ex' ? 'Toque na página onde o enunciado começa e, depois, onde a solução começa. O site cobre a solução na hora de resolver.' : 'A marca vale para a página ' + st.p + '. Mude de página antes de salvar, se for o caso.'; }
+    dica();
+    painelMarca.replaceChildren(el('div', {class: 'linha'}, tipo, num, tit),  txt,
+      el('div', {class: 'acoes'}, el('button', {class: 'bt cheio', type: 'button', text: 'Salvar marca', onclick: () => {
+        const m = E.marcas[id] || (E.marcas[id] = {nome: tituloArquivo(id), total: st.total, caps: [], exs: [], revs: []});
+        const n = num.value.trim().slice(0, 12), t = tit.value.trim().slice(0, 160), g = st.marcar;
+        if (g.tipo === 'ex') m.exs.push({k: 'm-' + (n || 'p' + st.p).replace(/[^A-Za-z0-9]+/g, '-') + '-' + st.p, n, t, p: g.p || st.p, y: g.y || 0, s: g.s});
+        else if (g.tipo === 'cap') m.caps = m.caps.filter(c => c.n !== n || !n).concat({n, t, p: st.p});
+        else m.revs.push({tipo: g.tipo, t, p: st.p});
+        m.em = Date.now(); limparIndice(id); gravar('marcas', id);
+        painelMarca.hidden = true; st.marcar = null; guias();
+        avisar('Marca salva.');
+        if (op.aoMarcar) op.aoMarcar();
+      }}), el('button', {class: 'bt', type: 'button', text: 'Fechar', onclick: abrirMarca})));
+    painelMarca.hidden = false; num.focus();
+  }
+  function guias(){
+    $$('.guia', camada).forEach(g => g.remove());
+    const m = st.marcar; if (!m) return;
+    if (m.y != null && m.p === st.p) camada.append(el('div', {class: 'guia', style: 'top:' + m.y * 100 + '%', text: 'Enunciado'}));
+    if (m.s && m.s.p === st.p) camada.append(el('div', {class: 'guia', style: 'top:' + m.s.y * 100 + '%', text: 'Solução'}));
+  }
+  camada.addEventListener('click', e => {
+    const m = st.marcar; if (!m || m.tipo !== 'ex') return;
+    const r = camada.getBoundingClientRect(), y = Math.min(0.99, Math.max(0, (e.clientY - r.top) / r.height));
+    if (m.y == null || (m.s && true)){ m.p = st.p; m.y = y; m.s = null; } else m.s = {p: st.p, c: 0, y};
+    guias();
+  });
+  return {ir, pagina: () => st.p, destruir(){ st.vivo = false; obs.disconnect(); }};
+}

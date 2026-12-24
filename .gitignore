@@ -1,0 +1,10 @@
+# Livros e provas nunca vão para o repositório
+*.pdf
+
+# Arquivos criados pelo Windows e pelo macOS
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# Pasta local do Netlify CLI, se um dia for usado
+.netlify/
