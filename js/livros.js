@@ -599,6 +599,71 @@ const MAPAS = {
 -Acetileno|116
 -Dióxido de enxofre|118
 -Monóxido de carbono|119`},
+  medeiros: {total: 300, m: `1. Como tornar o estudo e a aprendizagem mais eficazes|15
+-1.2 Anotação|18
+-1.3 Anotações resumidas|22
+-1.5 Seminário|27
+2. Pesquisa científica|37
+-2.1 Pesquisa geral|37
+-2.2 Métodos de pesquisa|39
+-2.3 Etapas da pesquisa|41
+-2.4 Técnicas de pesquisa: documental e bibliográfica|43
+-2.5 Acesso à documentação|44
+-2.6 Pesquisa bibliográfica|46
+-2.7 Passos da pesquisa bibliográfica|47
+-2.8 Identificação do material bibliográfico|48
+-2.9 Seleção de leitura|48
+3. Qualidade das fontes da pesquisa|51
+-3.1 Consulta bibliográfica|51
+4. Prática da leitura|62
+5. Estratégias de leitura|72
+6. Fichamento|105
+-6.1 Regras do jogo|105
+-6.2 Fichas de leitura|109
+7. Resumo|127
+-7.6 Regras de apresentação do resumo|134
+-7.7 Técnicas de elaboração de resumo|136
+8. Resenha|148
+9. Paráfrase e citações diretas e indiretas|170
+-9.1 Conceito de paráfrase|170
+-9.3 Citações diretas e indiretas|176
+10. Como elaborar referências bibliográficas|191
+-10.2 Elementos essenciais|193
+-10.2.1 Citação de monografias|196
+11. Publicações científicas|220
+-11.2 Artigo científico|220
+-11.3 Comunicação científica|222
+-11.4 Ensaio|223
+-11.6 Monografia, dissertação, tese e TCC|224
+-11.7 Projeto de pesquisa|231
+-11.8 Pesquisa-piloto|232
+-11.9 Relatório de pesquisa|232
+12. Estrutura do texto dissertativo|234
+-12.1 Escrever, atividade social imprescindível|234
+-12.2 Estrutura da monografia|236
+-12.2.1 Introdução|238
+-12.2.1.1 Objetivo|239
+-12.2.1.2 Problema e problematização|241
+-12.2.1.3 Hipóteses e variáveis|241
+-12.2.1.4 Justificativa|242
+-12.2.1.5 Metodologia de pesquisa|243
+-12.2.2 Desenvolvimento|243
+-12.2.3 Conclusão|244
+-12.3 Plano de trabalho escrito|244
+-12.4 Formas de expansão do parágrafo|246
+-12.5 Articuladores textuais|250
+13. Apresentação gráfica da monografia|262
+-13.1 Margem, espaçamento e formato|262
+-13.2 Títulos e seções|265
+-13.3 Tipos e corpos, itálico, negrito e maiúsculas|270
+-13.4 Ordem de apresentação do trabalho|271
+-13.5 Capa|271
+-13.6 Folha de rosto|273
+-13.12 Sumário|281
+-13.14 Prefácio e introdução|282
+-13.16 Conclusão da monografia|283
+-13.18 Apêndice e anexo|283
+-13.20 Numeração das folhas|284`},
   perlingeiro: {total: 32, m: `1. Introdução geral|6
 -1.4 Inteligência artificial|7
 -1.5 Sistematização do projeto de processos|7

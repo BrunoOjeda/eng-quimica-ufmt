@@ -87,7 +87,7 @@ function secoesDe(cx, t){
   if (manual){ const r = todas.filter(x => manual.includes(x.k)); if (r.length) return r; }
   const frases = (t.k || []).concat(t.t), r = new Map();
   if (t.secoes && cx.pdf && cx.pdf.livros.includes(livroDe(cx, t))){
-    const r = todas.filter(x => x.s ? t.secoes.includes(x.s.n) : t.secoes.some(n => n.includes('.') && n.split('.')[0] === x.c.n));  // sem seções achadas no PDF, vale o capítulo
+    const r = todas.filter(x => x.s ? t.secoes.some(n => n === x.s.n || (n.split('.').length > 2 && x.s.t.startsWith(n + ' '))) : t.secoes.some(n => n.includes('.') && n.split('.')[0] === x.c.n));  // sem seções achadas no PDF, vale o capítulo
     // "20", sem ponto, é um capítulo de livro que não numera as seções: valem as de título parecido ou o capítulo todo
     for (const n of t.secoes) if (!n.includes('.')){ const c = todas.filter(x => x.c.n === n), a = c.filter(x => x.s && frases.some(f => cobertura(x.s.t, f) > 0)); r.push(...(a.length ? a : c)); }
     if (r.length) return r;
