@@ -70,7 +70,7 @@ progress::-webkit-progress-bar{background:var(--linha)} progress::-webkit-progre
 /* topo */
 .topo{display:flex;align-items:center;gap:8px 28px;padding:10px clamp(16px,3vw,36px);border-bottom:1px solid var(--linha);flex-wrap:wrap}
 .marca{display:flex;align-items:center;gap:11px;font:800 21px/1.1 var(--tit);color:var(--tinta);text-decoration:none;min-height:44px}
-.marca svg{width:20px;height:30px;fill:var(--acao);stroke:var(--tinta);stroke-width:2} .marca svg path{stroke:var(--fundo);stroke-width:1.8}
+.marca svg{width:52px;height:52px;flex:none;fill:currentColor}
 .nav{display:flex;gap:4px;margin-left:auto}
 .nav a{display:flex;align-items:center;gap:7px;min-height:44px;white-space:nowrap;padding:0 13px;color:var(--tinta);text-decoration:none;font-weight:600;border-radius:8px}
 .nav a:hover{background:var(--sup)} .nav a[aria-current]{color:var(--liga);box-shadow:inset 0 -3px var(--acao);border-radius:0}
@@ -251,7 +251,7 @@ dialog{color:var(--tinta);background:var(--fundo);border:0;border-radius:16px;bo
 }
 @media (max-width:839px){ .topo{padding-top:6px;padding-bottom:0;gap:0 12px} .marca{flex:1} .nav{order:3;flex-basis:100%;margin:0 -13px;justify-content:flex-start} }
 @media (max-width:679px){
-  .marca{font-size:19px} .nav{margin:0 -8px;justify-content:space-between;gap:0} .nav a{padding:0 9px;font-size:16px} .so-largo{display:none}
+  .marca{font-size:19px;gap:9px} .marca svg{width:44px;height:44px} .nav{margin:0 -8px;justify-content:space-between;gap:0} .nav a{padding:0 9px;font-size:16px} .so-largo{display:none}
   .inicio{display:block;min-height:0} .campo-cor{padding:16px 16px 18px} .coluna{position:static;display:grid;grid-template-columns:repeat(10,1fr);gap:7px}
   .prato,.prato.s1,.prato.s10{order:var(--o);grid-column:span 2;justify-content:center;border:2px solid var(--vaso);border-radius:10px;min-height:52px;padding:4px} .prato .qt{display:none} .prato::before,.prato[aria-pressed=true]::after{display:none!important} .prato .nivel{border-radius:0 0 7px 7px}
   .prato.tambor{grid-column:span 5;margin:0;border-radius:26px;min-height:46px} .inicio-lista{padding:22px 16px 48px} .lista-cab .busca{flex-basis:100%}
