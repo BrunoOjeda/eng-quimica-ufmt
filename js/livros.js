@@ -599,6 +599,156 @@ const MAPAS = {
 -Acetileno|116
 -Dióxido de enxofre|118
 -Monóxido de carbono|119`},
+  'shuler-kargi': {total: 576, m: `1. What Is a Bioprocess Engineer?|21
+-1.1 Introductory Remarks|21
+-1.2 Biotechnology and Bioprocess Engineering|22
+-1.3 Biologists and Engineers Differ in Their Approach to Research|23
+-1.4 The Story of Penicillin: How Biologists and Engineers Work Together|23
+-1.5 Bioprocesses: Regulatory Constraints|28
+2. An Overview of Biological Basics|31
+-2.1 Are All Cells the Same?|31
+-2.2 Cell Construction|45
+-2.3 Cell Nutrients|66
+3. Enzymes|77
+-3.1 Introduction|77
+-3.2 How Enzymes Work|78
+-3.3 Enzyme Kinetics|80
+-3.4 Immobilized Enzyme Systems|99
+-3.5 Large-scale Production of Enzymes|111
+-3.6 Medical and Industrial Utilization of Enzymes|112
+4. How Cells Work|125
+-4.2 The Central Dogma|125
+-4.3 DNA Replication: Preserving and Propagating the Cellular Message|127
+-4.4 Transcription: Sending the Message|130
+-4.5 Translation: Message to Product|133
+-4.6 Metabolic Regulation|139
+-4.7 How the Cell Senses Its Extracellular Environment|144
+-4.9 Appendix: Examples of Regulation of Complex Pathways|149
+5. Major Metabolic Pathways|153
+-5.1 Introduction|153
+-5.2 Bioenergetics|154
+-5.3 Glucose Metabolism: Glycolysis and the TCA Cycle|157
+-5.4 Respiration|161
+-5.5 Control Sites in Aerobic Glucose Metabolism|162
+-5.6 Metabolism of Nitrogenous Compounds|163
+-5.7 Nitrogen Fixation|164
+-5.8 Metabolism of Hydrocarbons|164
+-5.9 Overview of Biosynthesis|165
+-5.10 Overview of Anaerobic Metabolism|168
+-5.11 Overview of Autotrophic Metabolism|170
+6. How Cells Grow|175
+-6.2 Batch Growth|176
+-6.2.1 Quantifying Cell Concentration|176
+-6.2.2 Growth Patterns and Kinetics in Batch Culture|180
+-6.2.3 How Environmental Conditions Affect Growth Kinetics|189
+-6.2.4 Heat Generation by Microbial Growth|193
+-6.3 Quantifying Growth Kinetics|195
+-6.3.2 Using Unstructured Nonsegregated Models to Predict Specific Growth Rate|196
+-6.3.3 Models for Transient Behavior|203
+-6.3.4 Cybernetic Models|209
+-6.4 How Cells Grow in Continuous Culture|209
+-6.4.2 Some Specific Devices for Continuous Culture|210
+-6.4.3 The Ideal Chemostat|211
+-6.4.4 The Chemostat as a Tool|218
+-6.4.5 Deviations from Ideality|218
+7. Stoichiometry of Microbial Growth and Product Formation|227
+-7.1 Introduction|227
+-7.2 Some Other Definitions|227
+-7.3 Stoichiometric Calculations|229
+-7.4 Theoretical Predictions of Yield Coefficients|235
+8. How Cellular Information Is Altered|239
+-8.2 Evolving Desirable Biochemical Activities through Mutation and Selection|239
+-8.3 Natural Mechanisms for Gene Transfer and Rearrangement|245
+-8.4 Genetically Engineering Cells|250
+-8.5 Genomics|256
+9. Operating Considerations for Bioreactors|265
+-9.2 Choosing the Cultivation Method|266
+-9.3 Modifying Batch and Continuous Reactors|268
+-9.3.1 Chemostat with Recycle|268
+-9.3.2 Multistage Chemostat Systems|270
+-9.3.3 Fed-batch Operation|276
+-9.3.4 Perfusion Systems|282
+-9.4 Immobilized Cell Systems|283
+-9.4.2 Active Immobilization of Cells|283
+-9.4.3 Passive Immobilization: Biological Films|286
+-9.4.4 Diffusional Limitations in Immobilized Cell Systems|288
+-9.4.5 Bioreactor Considerations in Immobilized Cell Systems|293
+-9.5 Solid-state Fermentations|296
+10. Selection, Scale-up, Operation, and Control of Bioreactors|305
+-10.2 Scale-up and Its Difficulties|306
+-10.2.2 Overview of Reactor Types|306
+-10.2.3 Some Considerations in Aeration, Agitation, and Heat Transfer|312
+-10.2.4 Scale-up|317
+-10.2.5 Scale-down|321
+-10.3 Bioreactor Instrumentation and Control|327
+-10.3.2 Instrumentation for Measurements of Active Fermentation|327
+-10.3.3 Using the Information Obtained|331
+-10.4 Sterilization of Process Fluids|334
+-10.4.1 Introduction and the Kinetics of Death|334
+-10.4.2 Sterilization of Liquids|335
+-10.4.3 Sterilization of Gases|340
+11. Recovery and Purification of Products|349
+-11.1 Strategies to Recover and Purify Products|349
+-11.2 Separation of Insoluble Products|351
+-11.2.1 Filtration|352
+-11.2.2 Centrifugation|356
+-11.2.3 Coagulation and Flocculation|360
+-11.3 Cell Disruption|361
+-11.3.1 Mechanical Methods|361
+-11.3.2 Nonmechanical Methods|362
+-11.4 Separation of Soluble Products|363
+-11.4.1 Liquid-Liquid Extraction|363
+-11.4.2 Aqueous Two-phase Extraction|368
+-11.4.3 Precipitation|369
+-11.4.4 Adsorption|371
+-11.4.5 Dialysis|375
+-11.4.6 Reverse Osmosis|376
+-11.4.7 Ultrafiltration and Microfiltration|378
+-11.4.8 Cross-flow Ultrafiltration and Microfiltration|380
+-11.4.9 Chromatography|385
+-11.4.10 Electrophoresis|395
+-11.4.11 Electrodialysis|396
+-11.5 Finishing Steps for Purification|398
+-11.5.1 Crystallization|398
+-11.5.2 Drying|398
+-11.6 Integration of Reaction and Separation|399
+12. Using Animal Cell Cultures|405
+-12.1 Structure and Biochemistry of Animal Cells|405
+-12.2 Methods Used for the Cultivation of Animal Cells|407
+-12.3 Bioreactor Considerations for Animal Cell Culture|416
+-12.4 Products of Animal Cell Cultures|420
+13. Using Plant Cell Cultures|425
+-13.1 Why Plant Cell Cultures?|425
+-13.2 Plant Cells in Culture Compared to Microbes|427
+-13.3 Bioreactor Considerations|431
+-13.4 Economics of Plant Cell Tissue Cultures|437
+14. Utilizing Genetically Engineered Organisms|441
+-14.2 How the Product Influences Process Decisions|441
+-14.3 Guidelines for Choosing Host-Vector Systems|444
+-14.4 Process Constraints: Genetic Instability|453
+-14.5 Considerations in Plasmid Design to Avoid Process Problems|458
+-14.6 Predicting Host-Vector Interactions and Genetic Instability|461
+-14.7 Regulatory Constraints on Genetic Processes|471
+-14.8 Metabolic Engineering|472
+-14.9 Protein Engineering|476
+15. Medical Applications of Bioprocess Engineering|483
+-15.2 Tissue Engineering|483
+-15.3 Gene Therapy Using Viral Vectors|487
+-15.4 Bioreactors|491
+16. Mixed Cultures|495
+-16.2 Major Classes of Interactions in Mixed Cultures|496
+-16.3 Simple Models Describing Mixed-culture Interactions|499
+-16.4 Mixed Cultures in Nature|505
+-16.5 Industrial Utilization of Mixed Cultures|507
+-16.6 Biological Waste Treatment: An Example of the Industrial Utilization of Mixed Cultures|508
+Appendix. Traditional Industrial Bioprocesses|535
+-A.1 Anaerobic Bioprocesses|535
+-A.1.1 Ethanol Production|535
+-A.1.2 Lactic Acid Production|539
+-A.1.3 Acetone-Butanol Production|541
+-A.2 Aerobic Processes|544
+-A.2.1 Citric Acid Production|544
+-A.2.3 Production of Penicillins|547`},
   medeiros: {total: 300, m: `1. Como tornar o estudo e a aprendizagem mais eficazes|15
 -1.2 Anotação|18
 -1.3 Anotações resumidas|22
