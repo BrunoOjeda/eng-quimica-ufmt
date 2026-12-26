@@ -94,12 +94,12 @@ function tituloArquivo(id){
   if (x.livros.length) return refLivro(x.livros[0]).replace(/, volume \d+(?=:|$)/, x.livros.length > 1 ? '' : '$&');
   return x.nome;
 }
-/* PDFs que servem a uma disciplina: primeiro o escolhido, depois os da bibliografia e os avulsos. */
+/* PDFs que servem a uma disciplina: primeiro o escolhido, depois os da bibliografia, o livro em que os resumos se baseiam e os avulsos. */
 function pdfsDaDisc(d){
   const vistos = new Set(), r = [];
   const poe = x => { if (x && !vistos.has(x.id)){ vistos.add(x.id); r.push(x); } };
   poe(Bib.get(pref().principal[d.id]));
-  for (const l of [d.principal, ...d.apoio, ...(d.basica || [])]) if (l) poe(arquivoDe(l));
+  for (const l of [d.principal, ...d.apoio, ...(d.basica || []), (COM_CONTEUDO[d.id] || {}).livro]) if (l) poe(arquivoDe(l));
   for (const x of Bib.values()) if (x.discs.includes(d.id)) poe(x);
   return r;
 }
